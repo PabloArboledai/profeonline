@@ -1,6 +1,6 @@
-# ProfeOnline - Bot de Telegram
+# ProfeOnline - Bot de Telegram con IA
 
-Bot de Telegram para ProfeOnline que permite recibir comandos y responder mensajes.
+Bot de Telegram para ProfeOnline que permite recibir comandos y responder mensajes usando inteligencia artificial (OpenAI GPT).
 
 ## 🚀 Comenzar
 
@@ -9,6 +9,7 @@ Bot de Telegram para ProfeOnline que permite recibir comandos y responder mensaj
 - Python 3.8 o superior
 - Una cuenta de Telegram
 - Un token de bot de Telegram (obtenido de @BotFather)
+- Una API key de OpenAI (obtenida de https://platform.openai.com/api-keys)
 
 ### Instalación
 
@@ -23,23 +24,27 @@ Bot de Telegram para ProfeOnline que permite recibir comandos y responder mensaj
    pip install -r requirements.txt
    ```
 
-3. **Configura el token del bot**
+3. **Configura las credenciales**
    
-   a. Abre Telegram y busca `@BotFather`
-   
-   b. Envía `/newbot` y sigue las instrucciones para crear tu bot
-   
-   c. BotFather te dará un token. Cópialo.
-   
-   d. Crea un archivo `.env` en la raíz del proyecto:
+   a. Crea un archivo `.env` en la raíz del proyecto:
    ```bash
    cp .env.example .env
    ```
    
-   e. Edita el archivo `.env` y reemplaza `your_bot_token_here` con tu token:
+   b. Edita el archivo `.env` con tus credenciales:
    ```
-   TELEGRAM_BOT_TOKEN=123456789:ABCdefGHIjklMNOpqrsTUVwxyz
+   TELEGRAM_BOT_TOKEN=tu_token_de_telegram
+   OPENAI_API_KEY=tu_api_key_de_openai
    ```
+
+   **Para obtener el token de Telegram:**
+   - Abre Telegram y busca `@BotFather`
+   - Envía `/newbot` y sigue las instrucciones
+   - Copia el token que te proporcione
+
+   **Para obtener la API key de OpenAI:**
+   - Ve a https://platform.openai.com/api-keys
+   - Crea una nueva API key y cópiala
 
 ### Ejecutar el Bot
 
@@ -53,27 +58,32 @@ Una vez que el bot esté ejecutándose:
 
 1. **Abre Telegram** y busca tu bot por el nombre que le diste a @BotFather
 2. **Inicia la conversación** enviando `/start`
-3. **Envía comandos** o mensajes de texto
+3. **Envía cualquier mensaje** y el bot te responderá usando IA
 
 ### Comandos Disponibles
 
 | Comando | Descripción |
 |---------|-------------|
-| `/start` | Inicia la conversación con el bot |
+| `/start` | Inicia/reinicia la conversación con el bot |
 | `/help` | Muestra la ayuda con todos los comandos |
-| `/echo <mensaje>` | El bot repite tu mensaje |
+| `/clear` | Limpia el historial de conversación |
 
-### Mensajes de Texto
+### Características
 
-También puedes enviar cualquier mensaje de texto y el bot te responderá confirmando que lo recibió.
+- 🤖 **Respuestas con IA**: Usa GPT-3.5-turbo para generar respuestas inteligentes
+- 💬 **Memoria de conversación**: El bot recuerda el contexto de la conversación
+- 🇪🇸 **Respuestas en español**: Configurado para responder en español
+- ⌨️ **Indicador de escritura**: Muestra cuando el bot está "escribiendo"
 
-## 🔧 Personalización
+## 🔧 Configuración con GitHub Actions
 
-Puedes agregar más funcionalidades editando el archivo `src/bot.py`:
+Para ejecutar el bot de forma continua, puedes configurarlo como un secreto en GitHub:
 
-- Agregar nuevos comandos creando nuevas funciones `async` y registrándolas con `CommandHandler`
-- Modificar la lógica de `handle_message` para procesar mensajes de forma más inteligente
-- Integrar con APIs externas o bases de datos
+1. Ve a tu repositorio en GitHub
+2. Settings > Secrets and variables > Actions
+3. Agrega los siguientes secretos:
+   - `TELEGRAM_BOT_TOKEN`: Tu token del bot
+   - `OPENAI_API_KEY`: Tu API key de OpenAI
 
 ## 📁 Estructura del Proyecto
 
