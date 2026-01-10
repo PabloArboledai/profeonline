@@ -110,11 +110,19 @@ class ProfeOnlineBot:
         self.app.add_handler(CommandHandler("copilot", self.copilot_command))
         self.app.add_handler(CommandHandler("pending", self.pending_command))
         
-        # NEW: Phase 2 Commands
+        # Phase 2 Commands
         self.app.add_handler(CommandHandler("status_issue", self.status_issue_command))
         self.app.add_handler(CommandHandler("cancel", self.cancel_command))
         self.app.add_handler(CommandHandler("history", self.history_command))
         self.app.add_handler(CommandHandler("code", self.code_command))
+        
+        # NEW: Phase 4 Commands - Enhanced AI
+        self.app.add_handler(CommandHandler("review", self.review_command))
+        self.app.add_handler(CommandHandler("modify", self.modify_command))
+        self.app.add_handler(CommandHandler("explain", self.explain_command))
+        self.app.add_handler(CommandHandler("context", self.context_command))
+        self.app.add_handler(CommandHandler("mode", self.mode_command))
+        self.app.add_handler(CommandHandler("stats", self.stats_command))
         
         # Callback query handler for inline buttons
         self.app.add_handler(CallbackQueryHandler(self.handle_callback))
@@ -172,6 +180,14 @@ class ProfeOnlineBot:
 • `/history` - Ver historial de todas tus solicitudes
 • `/code <instrucción>` - Enviar código con tu solicitud
 
+**🧠 IA Mejorada (Fase 4):**
+• `/review` - Revisar código (envía archivo después)
+• `/modify <instrucción>` - Modificar código guardado
+• `/explain` - Explicar código en detalle
+• `/context` - Ver contexto de conversación actual
+• `/mode <modo>` - Cambiar modo (normal/code_review/explain)
+• `/stats` - Ver estadísticas de conversación
+
 **💬 Chat con IA:**
 • `/chat <mensaje>` - Envía un mensaje a la IA
 • `/clear` - Limpia el historial de conversación
@@ -189,10 +205,11 @@ class ProfeOnlineBot:
 • `/help` - Esta ayuda
 • `/myid` - Obtener tu ID de Telegram
 
-📝 **Tips:**
-• Usa `/copilot` para comunicarte con GitHub Copilot
-• Envía archivos de código junto con `/code` para revisiones
-• Los botones inline te permiten interactuar rápidamente
+📝 **Tips Fase 4:**
+• `/review` analiza tu código y sugiere mejoras
+• El contexto se guarda entre sesiones
+• Puedes usar `/mode code_review` para análisis continuo
+• La IA recuerda el código que enviaste para referencia
 """
         await update.message.reply_text(help_text, parse_mode="Markdown")
     
@@ -746,13 +763,6 @@ class ProfeOnlineBot:
         if not self.authenticator.is_authorized(user_id):
             return
         
-        if not self.copilot_bridge:
-            await update.message.reply_text("⚠️ El puente con Copilot no está configurado.")
-            return
-        
-        # Check if there's a pending code instruction
-        pending_instruction = context.user_data.get('pending_code_instruction')
-        
         document = update.message.document
         file_name = document.file_name or "file"
         
@@ -770,6 +780,71 @@ class ProfeOnlineBot:
         if len(code_content) > 10000:
             code_content = code_content[:10000] + "\n... (truncado)"
         
+        # Detect language from file extension
+        ext_to_lang = {
+            '.py': 'python', '.js': 'javascript', '.ts': 'typescript',
+            '.java': 'java', '.cpp': 'cpp', '.c': 'c', '.go': 'go',
+            '.rs': 'rust', '.rb': 'ruby', '.php': 'php', '.swift': 'swift'
+        }
+        ext = '.' + file_name.split('.')[-1] if '.' in file_name else ''
+        language = ext_to_lang.get(ext.lower(), 'auto')
+        
+        # Check if there's a pending review request (Phase 4)
+        pending_review = context.user_data.get('pending_review')
+        pending_instruction = context.user_data.get('pending_code_instruction')
+        
+        # If AI handler available and pending review, use Phase 4 AI review
+        if self.ai_handler and pending_review:
+            context.user_data.pop('pending_review', None)
+            
+            # Store code context
+            self.ai_handler.memory.set_code_context(user_id, code_content, language)
+            
+            await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
+            
+            response = await self.ai_handler.review_code(
+                user_id=user_id,
+                code=code_content,
+                instruction=f"Revisa el archivo {file_name}",
+                language=language
+            )
+            
+            keyboard = [
+                [InlineKeyboardButton("✏️ Modificar", callback_data="ai_modify")],
+                [InlineKeyboardButton("📖 Explicar más", callback_data="ai_explain")]
+            ]
+            
+            # Also offer Copilot review if available
+            if self.copilot_bridge:
+                keyboard.append([InlineKeyboardButton("🤖 Enviar a Copilot", callback_data="send_to_copilot")])
+            
+            reply_markup = InlineKeyboardMarkup(keyboard)
+            
+            await update.message.reply_text(
+                f"🔍 **Revisión de Código IA**\n\n"
+                f"📁 **Archivo:** `{file_name}` ({language})\n\n"
+                f"{response}",
+                parse_mode="Markdown",
+                reply_markup=reply_markup
+            )
+            return
+        
+        # Original Copilot bridge flow
+        if not self.copilot_bridge:
+            # If no copilot bridge, at least save the code context if AI available
+            if self.ai_handler:
+                self.ai_handler.memory.set_code_context(user_id, code_content, language)
+                await update.message.reply_text(
+                    f"📝 **Código guardado en contexto**\n\n"
+                    f"📁 Archivo: `{file_name}`\n"
+                    f"💻 Lenguaje: {language}\n\n"
+                    f"Usa `/review` para revisar, `/modify` para modificar, o `/explain` para explicar.",
+                    parse_mode="Markdown"
+                )
+            else:
+                await update.message.reply_text("⚠️ El módulo de IA no está configurado.")
+            return
+        
         # Create the instruction
         if pending_instruction:
             instruction = pending_instruction
@@ -780,6 +855,10 @@ class ProfeOnlineBot:
         full_message = f"{instruction}\n\n**Archivo:** `{file_name}`\n\n```\n{code_content}\n```"
         
         await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
+        
+        # If AI handler available, also store context
+        if self.ai_handler:
+            self.ai_handler.memory.set_code_context(user_id, code_content, language)
         
         user = update.effective_user
         request = self.copilot_bridge.create_copilot_request(
@@ -794,6 +873,11 @@ class ProfeOnlineBot:
                 [InlineKeyboardButton("📊 Ver Estado", callback_data=f"status_{request.github_issue_number}")],
                 [InlineKeyboardButton("🔗 Ver en GitHub", url=request.github_issue_url)]
             ]
+            
+            # Add AI review option if available
+            if self.ai_handler:
+                keyboard.append([InlineKeyboardButton("🔍 Revisión IA rápida", callback_data="ai_review")])
+            
             reply_markup = InlineKeyboardMarkup(keyboard)
             
             await update.message.reply_text(
@@ -819,11 +903,79 @@ class ProfeOnlineBot:
             await query.edit_message_text("❌ No estás autorizado.")
             return
         
+        data = query.data
+        
+        # ============================================
+        # Phase 4: AI-related callbacks
+        # ============================================
+        
+        if data == "ai_modify":
+            if self.ai_handler and self.ai_handler.memory.get_code_context(user_id):
+                await query.edit_message_text(
+                    "✏️ **Modificar Código**\n\n"
+                    "Usa el comando:\n`/modify <tu instrucción>`\n\n"
+                    "Ejemplo: `/modify Agrega manejo de errores`",
+                    parse_mode="Markdown"
+                )
+            else:
+                await query.edit_message_text("⚠️ No hay código guardado para modificar.")
+            return
+        
+        elif data == "ai_review":
+            if self.ai_handler and self.ai_handler.memory.get_code_context(user_id):
+                code_ctx = self.ai_handler.memory.get_code_context(user_id)
+                response = await self.ai_handler.review_code(
+                    user_id=user_id,
+                    code=code_ctx["code"],
+                    instruction="Revisa este código",
+                    language=code_ctx.get("language", "auto")
+                )
+                await query.edit_message_text(f"🔍 **Revisión:**\n\n{response}", parse_mode="Markdown")
+            else:
+                await query.edit_message_text("⚠️ No hay código guardado para revisar.")
+            return
+        
+        elif data == "ai_explain":
+            if self.ai_handler and self.ai_handler.memory.get_code_context(user_id):
+                code_ctx = self.ai_handler.memory.get_code_context(user_id)
+                response = await self.ai_handler.explain_code(
+                    user_id=user_id,
+                    code=code_ctx["code"],
+                    question="Explica este código en detalle",
+                    language=code_ctx.get("language", "auto")
+                )
+                await query.edit_message_text(f"📖 **Explicación:**\n\n{response}", parse_mode="Markdown")
+            else:
+                await query.edit_message_text("⚠️ No hay código guardado para explicar.")
+            return
+        
+        elif data == "clear_context":
+            if self.ai_handler:
+                self.ai_handler.clear_conversation(user_id)
+                await query.edit_message_text("🗑 Contexto de conversación limpiado.")
+            return
+        
+        elif data == "change_mode":
+            modes = ["normal", "code_review", "code_modify", "explain"]
+            keyboard = [[InlineKeyboardButton(f"📌 {m}", callback_data=f"mode_{m}")] for m in modes]
+            reply_markup = InlineKeyboardMarkup(keyboard)
+            await query.edit_message_text("🎯 **Selecciona un modo:**", reply_markup=reply_markup)
+            return
+        
+        elif data.startswith("mode_"):
+            new_mode = data.replace("mode_", "")
+            if self.ai_handler:
+                self.ai_handler.set_mode(user_id, new_mode)
+                await query.edit_message_text(f"✅ Modo cambiado a: `{new_mode}`", parse_mode="Markdown")
+            return
+        
+        # ============================================
+        # Copilot Bridge callbacks
+        # ============================================
+        
         if not self.copilot_bridge:
             await query.edit_message_text("⚠️ El puente con Copilot no está configurado.")
             return
-        
-        data = query.data
         
         # Handle status request
         if data.startswith("status_"):
@@ -907,6 +1059,320 @@ class ProfeOnlineBot:
             
             reply_markup = InlineKeyboardMarkup(keyboard)
             await query.edit_message_text(message, parse_mode="Markdown", reply_markup=reply_markup)
+    
+    # ============================================
+    # PHASE 4: Enhanced AI Commands
+    # ============================================
+    
+    async def review_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Handle /review command - Review code with AI."""
+        user_id = update.effective_user.id
+        
+        if not self.authenticator.is_authorized(user_id):
+            await update.message.reply_text("❌ No estás autorizado para usar este bot.")
+            return
+        
+        if not self.ai_handler:
+            await update.message.reply_text("⚠️ El módulo de IA no está configurado.")
+            return
+        
+        # Check if there's code in the message
+        message_text = " ".join(context.args) if context.args else ""
+        
+        if "```" in message_text:
+            # Extract code from message
+            parts = message_text.split("```")
+            if len(parts) >= 3:
+                instruction = parts[0].strip() or "Revisa este código"
+                code = parts[1].strip()
+                
+                # Detect language
+                first_line = code.split("\n")[0] if "\n" in code else ""
+                language = first_line if first_line.isalpha() else "auto"
+                if language != "auto":
+                    code = "\n".join(code.split("\n")[1:])
+                
+                await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
+                
+                response = await self.ai_handler.review_code(
+                    user_id=user_id,
+                    code=code,
+                    instruction=instruction,
+                    language=language
+                )
+                
+                keyboard = [
+                    [InlineKeyboardButton("🔄 Modificar este código", callback_data="ai_modify")],
+                    [InlineKeyboardButton("📖 Explicar más", callback_data="ai_explain")]
+                ]
+                reply_markup = InlineKeyboardMarkup(keyboard)
+                
+                await update.message.reply_text(f"🔍 **Revisión de Código:**\n\n{response}", 
+                                               parse_mode="Markdown", reply_markup=reply_markup)
+                return
+        
+        # No code provided - wait for file
+        context.user_data['pending_review'] = True
+        await update.message.reply_text(
+            "🔍 **Modo Revisión de Código**\n\n"
+            "Envía tu código de una de estas formas:\n\n"
+            "1️⃣ **Archivo:** Envía un archivo de código\n"
+            "2️⃣ **Inline:** `/review Revisa esto \\`\\`\\`python\\ntu_codigo\\`\\`\\``\n\n"
+            "El código será analizado y recibirás:\n"
+            "• 🔍 Análisis general\n"
+            "• ⚠️ Problemas encontrados\n"
+            "• ✅ Sugerencias de mejora\n"
+            "• 💡 Código mejorado",
+            parse_mode="Markdown"
+        )
+    
+    async def modify_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Handle /modify command - Modify code with AI."""
+        user_id = update.effective_user.id
+        
+        if not self.authenticator.is_authorized(user_id):
+            await update.message.reply_text("❌ No estás autorizado para usar este bot.")
+            return
+        
+        if not self.ai_handler:
+            await update.message.reply_text("⚠️ El módulo de IA no está configurado.")
+            return
+        
+        # Get stored code context
+        code_context = self.ai_handler.memory.get_code_context(user_id)
+        instruction = " ".join(context.args) if context.args else ""
+        
+        if not instruction:
+            await update.message.reply_text(
+                "✏️ **Modificar Código**\n\n"
+                "**Uso:** `/modify <instrucción>`\n\n"
+                "**Ejemplos:**\n"
+                "• `/modify Agrega manejo de errores`\n"
+                "• `/modify Convierte a async/await`\n"
+                "• `/modify Agrega type hints`\n\n"
+                f"{'✅ Tienes código guardado en contexto.' if code_context else '⚠️ No hay código en contexto. Usa /review primero.'}",
+                parse_mode="Markdown"
+            )
+            return
+        
+        if not code_context:
+            await update.message.reply_text(
+                "⚠️ No tienes código guardado en el contexto.\n\n"
+                "Primero envía código usando `/review` o simplemente envía un archivo."
+            )
+            return
+        
+        await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
+        
+        response = await self.ai_handler.modify_code(
+            user_id=user_id,
+            code=code_context["code"],
+            instruction=instruction,
+            language=code_context.get("language", "auto")
+        )
+        
+        keyboard = [
+            [InlineKeyboardButton("🔍 Revisar cambios", callback_data="ai_review")],
+            [InlineKeyboardButton("📖 Explicar cambios", callback_data="ai_explain")]
+        ]
+        reply_markup = InlineKeyboardMarkup(keyboard)
+        
+        await update.message.reply_text(f"✏️ **Código Modificado:**\n\n{response}", 
+                                       parse_mode="Markdown", reply_markup=reply_markup)
+    
+    async def explain_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Handle /explain command - Explain code in detail."""
+        user_id = update.effective_user.id
+        
+        if not self.authenticator.is_authorized(user_id):
+            await update.message.reply_text("❌ No estás autorizado para usar este bot.")
+            return
+        
+        if not self.ai_handler:
+            await update.message.reply_text("⚠️ El módulo de IA no está configurado.")
+            return
+        
+        message_text = " ".join(context.args) if context.args else ""
+        
+        # Check for inline code
+        if "```" in message_text:
+            parts = message_text.split("```")
+            if len(parts) >= 3:
+                question = parts[0].strip() or "Explica este código"
+                code = parts[1].strip()
+                
+                await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
+                
+                response = await self.ai_handler.explain_code(
+                    user_id=user_id,
+                    code=code,
+                    question=question
+                )
+                
+                await update.message.reply_text(f"📖 **Explicación:**\n\n{response}", parse_mode="Markdown")
+                return
+        
+        # Check for stored code context
+        code_context = self.ai_handler.memory.get_code_context(user_id)
+        
+        if code_context:
+            question = message_text or "Explica este código en detalle"
+            
+            await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
+            
+            response = await self.ai_handler.explain_code(
+                user_id=user_id,
+                code=code_context["code"],
+                question=question,
+                language=code_context.get("language", "auto")
+            )
+            
+            await update.message.reply_text(f"📖 **Explicación:**\n\n{response}", parse_mode="Markdown")
+            return
+        
+        await update.message.reply_text(
+            "📖 **Explicar Código**\n\n"
+            "**Uso:**\n"
+            "• `/explain` - Explica el código guardado\n"
+            "• `/explain <pregunta>` - Pregunta específica\n"
+            "• `/explain \\`\\`\\`codigo\\`\\`\\`` - Explica código inline\n\n"
+            "⚠️ No hay código guardado. Envía código primero con `/review`.",
+            parse_mode="Markdown"
+        )
+    
+    async def context_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Handle /context command - View current conversation context."""
+        user_id = update.effective_user.id
+        
+        if not self.authenticator.is_authorized(user_id):
+            await update.message.reply_text("❌ No estás autorizado para usar este bot.")
+            return
+        
+        if not self.ai_handler:
+            await update.message.reply_text("⚠️ El módulo de IA no está configurado.")
+            return
+        
+        # Get context metadata
+        meta = self.ai_handler.memory.get_context_metadata(user_id)
+        stats = self.ai_handler.get_conversation_stats(user_id)
+        mode = self.ai_handler.get_mode(user_id)
+        code_ctx = meta.get("code_context")
+        
+        message = "📚 **Tu Contexto de Conversación**\n\n"
+        message += f"🎯 **Modo actual:** `{mode}`\n"
+        message += f"💬 **Mensajes totales:** {stats.get('total_messages', 0)}\n"
+        
+        if stats.get('topics'):
+            message += f"📌 **Temas:** {', '.join(stats['topics'])}\n"
+        
+        if code_ctx:
+            message += f"\n📝 **Código guardado:**\n"
+            message += f"   • Lenguaje: `{code_ctx.get('language', 'auto')}`\n"
+            message += f"   • Guardado: {code_ctx.get('timestamp', 'N/A')[:10]}\n"
+            message += f"   • Preview: `{code_ctx['code'][:100]}...`\n"
+        else:
+            message += "\n⚠️ No hay código guardado en contexto.\n"
+        
+        if stats.get('first_message'):
+            message += f"\n📅 **Primera interacción:** {stats['first_message'][:10]}"
+        
+        keyboard = [
+            [InlineKeyboardButton("🗑 Limpiar Contexto", callback_data="clear_context")],
+            [InlineKeyboardButton("🔄 Cambiar Modo", callback_data="change_mode")]
+        ]
+        reply_markup = InlineKeyboardMarkup(keyboard)
+        
+        await update.message.reply_text(message, parse_mode="Markdown", reply_markup=reply_markup)
+    
+    async def mode_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Handle /mode command - Change AI conversation mode."""
+        user_id = update.effective_user.id
+        
+        if not self.authenticator.is_authorized(user_id):
+            await update.message.reply_text("❌ No estás autorizado para usar este bot.")
+            return
+        
+        if not self.ai_handler:
+            await update.message.reply_text("⚠️ El módulo de IA no está configurado.")
+            return
+        
+        modes = {
+            "normal": "💬 Conversación normal",
+            "code_review": "🔍 Revisión de código continua",
+            "code_modify": "✏️ Modificación de código",
+            "explain": "📖 Modo explicativo"
+        }
+        
+        if context.args:
+            new_mode = context.args[0].lower()
+            if new_mode in modes:
+                self.ai_handler.set_mode(user_id, new_mode)
+                await update.message.reply_text(
+                    f"✅ Modo cambiado a: **{modes[new_mode]}**\n\n"
+                    f"Todas tus conversaciones usarán este modo hasta que lo cambies.",
+                    parse_mode="Markdown"
+                )
+                return
+            else:
+                await update.message.reply_text(f"❌ Modo desconocido: `{new_mode}`", parse_mode="Markdown")
+                return
+        
+        current_mode = self.ai_handler.get_mode(user_id)
+        
+        message = f"🎯 **Modo actual:** `{current_mode}`\n\n**Modos disponibles:**\n\n"
+        for mode, desc in modes.items():
+            marker = "→ " if mode == current_mode else "  "
+            message += f"{marker}`{mode}` - {desc}\n"
+        
+        message += "\n**Uso:** `/mode <nombre_modo>`"
+        
+        keyboard = []
+        for mode in modes:
+            if mode != current_mode:
+                keyboard.append([InlineKeyboardButton(f"Cambiar a {mode}", callback_data=f"mode_{mode}")])
+        
+        reply_markup = InlineKeyboardMarkup(keyboard)
+        await update.message.reply_text(message, parse_mode="Markdown", reply_markup=reply_markup)
+    
+    async def stats_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Handle /stats command - Show conversation statistics."""
+        user_id = update.effective_user.id
+        
+        if not self.authenticator.is_authorized(user_id):
+            await update.message.reply_text("❌ No estás autorizado para usar este bot.")
+            return
+        
+        if not self.ai_handler:
+            await update.message.reply_text("⚠️ El módulo de IA no está configurado.")
+            return
+        
+        stats = self.ai_handler.get_conversation_stats(user_id)
+        
+        message = "📊 **Estadísticas de Conversación**\n\n"
+        message += f"💬 **Total mensajes:** {stats.get('total_messages', 0)}\n"
+        message += f"📝 **Código guardado:** {'✅' if stats.get('has_code_context') else '❌'}\n"
+        
+        if stats.get('topics'):
+            message += f"📌 **Temas detectados:** {', '.join(stats['topics'])}\n"
+        
+        if stats.get('first_message'):
+            message += f"\n📅 **Primera interacción:** {stats['first_message'][:10]}\n"
+        
+        if stats.get('last_message'):
+            message += f"📅 **Última interacción:** {stats['last_message'][:10]}\n"
+        
+        # Add copilot stats if available
+        if self.copilot_bridge:
+            copilot_requests = self.copilot_bridge.get_all_user_requests(user_id)
+            pending = len([r for r in copilot_requests if r.status == "pending"])
+            responded = len([r for r in copilot_requests if r.status == "responded"])
+            
+            message += f"\n🤖 **Solicitudes Copilot:**\n"
+            message += f"   • Total: {len(copilot_requests)}\n"
+            message += f"   • Pendientes: {pending}\n"
+            message += f"   • Respondidas: {responded}\n"
+        
+        await update.message.reply_text(message, parse_mode="Markdown")
     
     async def error_handler(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Handle errors."""
