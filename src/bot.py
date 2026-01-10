@@ -2,12 +2,13 @@
 """
 ProfeOnline Telegram Bot
 Bot de Telegram para recibir comandos y responder mensajes usando IA (SambaNova).
-Incluye sistema de planificación y gestión de tareas para GitHub.
+Incluye sistema de planificación, gestión de tareas y integración con GitHub API.
 """
 
 import os
 import json
 import logging
+import httpx
 from datetime import datetime
 from dotenv import load_dotenv
 from telegram import Update
@@ -30,6 +31,7 @@ SAMBANOVA_MODEL = "Meta-Llama-3.3-70B-Instruct"
 # GitHub repository info
 GITHUB_REPO_OWNER = "PabloArboledai"
 GITHUB_REPO_NAME = "profeonline"
+GITHUB_API_URL = "https://api.github.com"
 
 # System prompt para el bot (actualizado para planificación)
 SYSTEM_PROMPT = {
@@ -67,11 +69,17 @@ logger = logging.getLogger(__name__)
 # Cliente de SambaNova (compatible con OpenAI)
 ai_client = None
 
+# GitHub token (se configura en main)
+github_token = None
+
 # Historial de conversaciones por usuario
 conversation_history = {}
 
 # Sistema de planes y tareas por usuario
 user_plans = {}  # {user_id: {"current_plan": {...}, "pending_plans": [...], "approved_plans": [...]}}
+
+# Issues creados (para tracking)
+created_issues = {}  # {issue_number: {"user_id": ..., "title": ..., "status": ...}}
 
 
 def get_user_plans(user_id: int) -> dict:
@@ -83,6 +91,163 @@ def get_user_plans(user_id: int) -> dict:
             "approved_plans": []
         }
     return user_plans[user_id]
+
+
+# ==================== GitHub API Functions (Phase 2) ====================
+
+async def github_create_issue(title: str, body: str, labels: list = None) -> dict:
+    """Crea un issue en GitHub usando la API REST."""
+    global github_token
+    
+    if not github_token:
+        return {"error": "GitHub token no configurado", "success": False}
+    
+    url = f"{GITHUB_API_URL}/repos/{GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME}/issues"
+    
+    headers = {
+        "Authorization": f"token {github_token}",
+        "Accept": "application/vnd.github.v3+json",
+        "X-GitHub-Api-Version": "2022-11-28"
+    }
+    
+    data = {
+        "title": title,
+        "body": body,
+        "labels": labels or ["enhancement", "copilot"]
+    }
+    
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.post(url, headers=headers, json=data, timeout=30.0)
+            
+            if response.status_code == 201:
+                issue_data = response.json()
+                logger.info(f"Issue #{issue_data['number']} creado: {title}")
+                return {
+                    "success": True,
+                    "number": issue_data["number"],
+                    "url": issue_data["html_url"],
+                    "title": title
+                }
+            else:
+                logger.error(f"Error creando issue: {response.status_code} - {response.text}")
+                return {"error": f"Error {response.status_code}: {response.text}", "success": False}
+                
+    except Exception as e:
+        logger.error(f"Excepción creando issue: {e}")
+        return {"error": str(e), "success": False}
+
+
+async def github_get_issues(state: str = "open", labels: str = None) -> list:
+    """Obtiene issues del repositorio."""
+    global github_token
+    
+    if not github_token:
+        return []
+    
+    url = f"{GITHUB_API_URL}/repos/{GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME}/issues"
+    
+    headers = {
+        "Authorization": f"token {github_token}",
+        "Accept": "application/vnd.github.v3+json"
+    }
+    
+    params = {"state": state, "per_page": 10}
+    if labels:
+        params["labels"] = labels
+    
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.get(url, headers=headers, params=params, timeout=30.0)
+            
+            if response.status_code == 200:
+                return response.json()
+            else:
+                logger.error(f"Error obteniendo issues: {response.status_code}")
+                return []
+                
+    except Exception as e:
+        logger.error(f"Excepción obteniendo issues: {e}")
+        return []
+
+
+async def github_add_comment(issue_number: int, comment: str) -> bool:
+    """Agrega un comentario a un issue."""
+    global github_token
+    
+    if not github_token:
+        return False
+    
+    url = f"{GITHUB_API_URL}/repos/{GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME}/issues/{issue_number}/comments"
+    
+    headers = {
+        "Authorization": f"token {github_token}",
+        "Accept": "application/vnd.github.v3+json"
+    }
+    
+    data = {"body": comment}
+    
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.post(url, headers=headers, json=data, timeout=30.0)
+            return response.status_code == 201
+            
+    except Exception as e:
+        logger.error(f"Error agregando comentario: {e}")
+        return False
+
+
+async def github_get_recent_activity() -> list:
+    """Obtiene actividad reciente del repositorio (commits, PRs)."""
+    global github_token
+    
+    if not github_token:
+        return []
+    
+    activities = []
+    
+    # Obtener commits recientes
+    commits_url = f"{GITHUB_API_URL}/repos/{GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME}/commits"
+    
+    headers = {
+        "Authorization": f"token {github_token}",
+        "Accept": "application/vnd.github.v3+json"
+    }
+    
+    try:
+        async with httpx.AsyncClient() as client:
+            # Commits
+            response = await client.get(commits_url, headers=headers, params={"per_page": 5}, timeout=30.0)
+            if response.status_code == 200:
+                for commit in response.json():
+                    activities.append({
+                        "type": "commit",
+                        "sha": commit["sha"][:7],
+                        "message": commit["commit"]["message"].split("\n")[0][:60],
+                        "author": commit["commit"]["author"]["name"],
+                        "date": commit["commit"]["author"]["date"]
+                    })
+            
+            # PRs recientes
+            prs_url = f"{GITHUB_API_URL}/repos/{GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME}/pulls"
+            response = await client.get(prs_url, headers=headers, params={"state": "all", "per_page": 5}, timeout=30.0)
+            if response.status_code == 200:
+                for pr in response.json():
+                    activities.append({
+                        "type": "pr",
+                        "number": pr["number"],
+                        "title": pr["title"][:50],
+                        "state": pr["state"],
+                        "author": pr["user"]["login"]
+                    })
+                    
+    except Exception as e:
+        logger.error(f"Error obteniendo actividad: {e}")
+    
+    return activities
+
+
+# ==================== End GitHub API Functions ====================
 
 
 def get_initial_history():
@@ -160,15 +325,17 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         f"Soy el bot de ProfeOnline con IA integrada. "
         f"Puedo responder tus preguntas, planificar funcionalidades y "
         f"coordinar tareas con GitHub Copilot.\n\n"
-        f"*📋 Comandos de Planificación:*\n"
-        f"/plan <idea> - Iniciar planificación de una funcionalidad\n"
-        f"/issue <título> - Crear un issue para GitHub\n"
-        f"/status - Ver estado de planes pendientes\n"
-        f"/approve - Aprobar el plan actual\n\n"
-        f"*🤖 Comandos Generales:*\n"
-        f"/start - Reinicia la conversación\n"
-        f"/help - Muestra la ayuda completa\n"
-        f"/clear - Limpia el historial\n\n"
+        f"<b>📋 Planificación:</b>\n"
+        f"/plan &lt;idea&gt; - Planificar funcionalidad\n"
+        f"/issue &lt;título&gt; - Crear issue en GitHub\n"
+        f"/status - Ver planes pendientes\n"
+        f"/approve - Aprobar plan actual\n\n"
+        f"<b>🔗 GitHub (Fase 2):</b>\n"
+        f"/issues - Ver issues abiertos\n"
+        f"/activity - Actividad reciente del repo\n"
+        f"/comment &lt;#&gt; &lt;texto&gt; - Comentar en issue\n\n"
+        f"<b>🤖 General:</b>\n"
+        f"/start /help /clear\n\n"
         f"Envíame cualquier mensaje y te responderé con IA. 🤖"
     )
 
@@ -178,23 +345,25 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     await update.message.reply_text(
         "🤖 *Ayuda del Bot ProfeOnline*\n\n"
         "*📋 Sistema de Planificación:*\n"
-        "`/plan <idea>` - Describe tu idea y te ayudo a estructurar un plan\n"
-        "`/issue <título>` - Crea un issue para GitHub Copilot\n"
-        "`/status` - Muestra planes pendientes y aprobados\n"
-        "`/approve` - Aprueba el plan actual para ejecución\n\n"
+        "`/plan <idea>` - Planificar funcionalidad con IA\n"
+        "`/issue <título>` - Crear issue en GitHub\n"
+        "`/status` - Ver planes pendientes/aprobados\n"
+        "`/approve` - Aprobar plan actual\n\n"
+        "*🔗 Integración GitHub (Fase 2):*\n"
+        "`/issues` - Listar issues abiertos\n"
+        "`/activity` - Ver actividad reciente\n"
+        "`/comment <#> <texto>` - Comentar en issue\n\n"
         "*🔧 Comandos Generales:*\n"
-        "`/start` - Reinicia la conversación\n"
-        "`/help` - Muestra este mensaje\n"
-        "`/clear` - Limpia el historial de conversación\n\n"
-        "*💬 Conversación Natural:*\n"
-        "Envía cualquier mensaje para conversar conmigo.\n"
-        "Puedo ayudarte a refinar ideas antes de crear un plan.\n\n"
+        "`/start` - Reiniciar conversación\n"
+        "`/help` - Mostrar esta ayuda\n"
+        "`/clear` - Limpiar historial\n\n"
         "*🔄 Flujo de Trabajo:*\n"
-        "1. Describe tu idea con `/plan`\n"
-        "2. Refinamos juntos el plan\n"
-        "3. Aprueba con `/approve`\n"
-        "4. Se crea issue para @copilot\n"
-        "5. Copilot implementa los cambios",
+        "1. `/plan` → describe tu idea\n"
+        "2. Refina con conversación\n"
+        "3. `/approve` → aprueba el plan\n"
+        "4. `/issue` → crea issue automático\n"
+        "5. @copilot implementa cambios\n"
+        "6. `/activity` → ver progreso",
         parse_mode='Markdown'
     )
 
@@ -273,7 +442,7 @@ async def plan_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
 
 
 async def issue_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Maneja el comando /issue - Crea un issue para GitHub."""
+    """Maneja el comando /issue - Crea un issue en GitHub automáticamente."""
     user = update.effective_user
     if not user:
         return
@@ -287,47 +456,109 @@ async def issue_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
             "Uso: `/issue <título del issue>`\n\n"
             "*Ejemplo:*\n"
             "`/issue Agregar endpoint de autenticación`\n\n"
-            "Se creará un issue en GitHub asignado a @copilot.",
+            "Se creará un issue en GitHub y se asignará a @copilot.",
             parse_mode='Markdown'
         )
         return
+    
+    await update.message.chat.send_action("typing")
     
     plans = get_user_plans(user_id)
     current_plan = plans.get("current_plan")
     
     # Construir descripción del issue
     if current_plan:
-        description = f"## Descripción\n{current_plan['idea']}\n\n## Plan\n{current_plan['plan']}"
+        description = f"""## 📋 Descripción
+{current_plan['idea']}
+
+## 📝 Plan de Implementación
+{current_plan['plan']}
+
+## 🤖 Instrucciones para @copilot
+Por favor implementa este plan siguiendo los pasos descritos.
+Confirma cuando hayas completado los cambios.
+
+---
+*Issue creado automáticamente por ProfeOnline Bot*
+*Creado: {datetime.now().strftime('%Y-%m-%d %H:%M')}*
+"""
     else:
-        description = f"## Descripción\n{title}\n\n## Tareas\n- [ ] Implementar funcionalidad\n- [ ] Agregar tests\n- [ ] Documentar"
+        description = f"""## 📋 Descripción
+{title}
+
+## 📝 Tareas
+- [ ] Analizar requisitos
+- [ ] Implementar funcionalidad
+- [ ] Agregar tests
+- [ ] Documentar cambios
+
+## 🤖 Instrucciones para @copilot
+Por favor implementa esta funcionalidad.
+Confirma cuando hayas completado los cambios.
+
+---
+*Issue creado automáticamente por ProfeOnline Bot*
+*Creado: {datetime.now().strftime('%Y-%m-%d %H:%M')}*
+"""
     
-    # Crear issue formateado (por ahora solo mostramos el formato)
-    issue_content = {
-        "title": title,
-        "body": description,
-        "labels": ["enhancement", "copilot"],
-        "assignees": ["copilot"]
-    }
-    
-    await update.message.reply_text(
-        f"🎫 *Issue Preparado*\n\n"
-        f"*Título:* {title}\n\n"
-        f"*Repositorio:* {GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME}\n\n"
-        f"*Contenido:*\n```\n{description[:500]}{'...' if len(description) > 500 else ''}\n```\n\n"
-        f"━━━━━━━━━━━━━━━━━━━━\n"
-        f"📝 Para crear el issue en GitHub:\n"
-        f"1. Ve a github.com/{GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME}/issues/new\n"
-        f"2. Copia el contenido arriba\n"
-        f"3. Menciona a @copilot en el issue\n\n"
-        f"💡 *Tip:* En el futuro, el bot podrá crear issues automáticamente con GitHub API.",
-        parse_mode='Markdown'
-    )
+    # Intentar crear issue usando GitHub API
+    if github_token:
+        result = await github_create_issue(title, description, ["enhancement", "copilot"])
+        
+        if result.get("success"):
+            # Guardar referencia del issue
+            created_issues[result["number"]] = {
+                "user_id": user_id,
+                "title": title,
+                "status": "open",
+                "created_at": datetime.now().isoformat()
+            }
+            
+            await update.message.reply_text(
+                f"✅ *Issue Creado Exitosamente*\n\n"
+                f"🎫 *Issue #{result['number']}*\n"
+                f"*Título:* {title}\n\n"
+                f"🔗 [Ver en GitHub]({result['url']})\n\n"
+                f"━━━━━━━━━━━━━━━━━━━━\n"
+                f"El issue ha sido creado y está listo para @copilot.\n"
+                f"Recibirás notificaciones cuando haya actividad.",
+                parse_mode='Markdown',
+                disable_web_page_preview=True
+            )
+            
+            # Limpiar plan actual si existía
+            if current_plan:
+                plans["approved_plans"].append(current_plan)
+                plans["current_plan"] = None
+        else:
+            # Fallback: mostrar contenido para crear manualmente
+            await update.message.reply_text(
+                f"⚠️ *No se pudo crear el issue automáticamente*\n"
+                f"Error: {result.get('error', 'Desconocido')}\n\n"
+                f"📝 *Crea el issue manualmente:*\n"
+                f"🔗 [Crear Issue](https://github.com/{GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME}/issues/new)\n\n"
+                f"*Título:* `{title}`\n\n"
+                f"*Contenido:*\n```\n{description[:600]}...\n```",
+                parse_mode='Markdown',
+                disable_web_page_preview=True
+            )
+    else:
+        # Sin token de GitHub: mostrar instrucciones manuales
+        await update.message.reply_text(
+            f"🎫 *Issue Preparado*\n\n"
+            f"*Título:* {title}\n\n"
+            f"⚠️ GitHub token no configurado para crear issues automáticamente.\n\n"
+            f"📝 *Crea el issue manualmente:*\n"
+            f"🔗 [Crear Issue](https://github.com/{GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME}/issues/new)\n\n"
+            f"💡 *Tip:* Configura `GITHUB_TOKEN` para crear issues automáticamente.",
+            parse_mode='Markdown',
+            disable_web_page_preview=True
+        )
     
     # Guardar como plan pendiente
     plans["pending_plans"].append({
         "type": "issue",
         "title": title,
-        "content": issue_content,
         "created_at": datetime.now().isoformat()
     })
 
@@ -428,6 +659,150 @@ Confirma cuando hayas completado los cambios.
     )
 
 
+# ==================== Phase 2: GitHub Integration Commands ====================
+
+async def activity_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Maneja el comando /activity - Muestra actividad reciente del repositorio."""
+    await update.message.chat.send_action("typing")
+    
+    if not github_token:
+        await update.message.reply_text(
+            "⚠️ *GitHub token no configurado*\n\n"
+            "Para ver la actividad del repo, configura `GITHUB_TOKEN`.",
+            parse_mode='Markdown'
+        )
+        return
+    
+    activities = await github_get_recent_activity()
+    
+    if not activities:
+        await update.message.reply_text(
+            "📭 No se encontró actividad reciente o hubo un error.",
+            parse_mode='Markdown'
+        )
+        return
+    
+    text = f"📊 *Actividad Reciente*\n"
+    text += f"*Repo:* {GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME}\n\n"
+    
+    commits = [a for a in activities if a["type"] == "commit"]
+    prs = [a for a in activities if a["type"] == "pr"]
+    
+    if commits:
+        text += "*🔨 Commits Recientes:*\n"
+        for c in commits[:5]:
+            text += f"  • `{c['sha']}` {c['message']}\n"
+        text += "\n"
+    
+    if prs:
+        text += "*🔀 Pull Requests:*\n"
+        for pr in prs[:5]:
+            status_emoji = "🟢" if pr["state"] == "open" else "🟣" if pr["state"] == "merged" else "🔴"
+            text += f"  • {status_emoji} #{pr['number']} {pr['title']}\n"
+    
+    text += f"\n🔗 [Ver en GitHub](https://github.com/{GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME})"
+    
+    await update.message.reply_text(text, parse_mode='Markdown', disable_web_page_preview=True)
+
+
+async def issues_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Maneja el comando /issues - Lista issues abiertos del repositorio."""
+    await update.message.chat.send_action("typing")
+    
+    if not github_token:
+        await update.message.reply_text(
+            "⚠️ *GitHub token no configurado*\n\n"
+            "Para ver los issues, configura `GITHUB_TOKEN`.",
+            parse_mode='Markdown'
+        )
+        return
+    
+    issues = await github_get_issues(state="open")
+    
+    if not issues:
+        await update.message.reply_text(
+            "📭 No hay issues abiertos actualmente.\n\n"
+            "Usa `/issue <título>` para crear uno nuevo.",
+            parse_mode='Markdown'
+        )
+        return
+    
+    text = f"🎫 *Issues Abiertos*\n"
+    text += f"*Repo:* {GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME}\n\n"
+    
+    for issue in issues[:10]:
+        # Verificar si es un PR (los PRs también aparecen como issues)
+        if "pull_request" in issue:
+            continue
+            
+        labels = [l["name"] for l in issue.get("labels", [])]
+        labels_str = f" `{', '.join(labels)}`" if labels else ""
+        
+        text += f"• *#{issue['number']}* {issue['title'][:40]}{'...' if len(issue['title']) > 40 else ''}{labels_str}\n"
+    
+    text += f"\n🔗 [Ver todos](https://github.com/{GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME}/issues)"
+    
+    await update.message.reply_text(text, parse_mode='Markdown', disable_web_page_preview=True)
+
+
+async def comment_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Maneja el comando /comment - Agrega comentario a un issue."""
+    user = update.effective_user
+    if not user:
+        return
+    
+    args = context.args
+    if not args or len(args) < 2:
+        await update.message.reply_text(
+            "💬 *Comando /comment*\n\n"
+            "Uso: `/comment <número_issue> <mensaje>`\n\n"
+            "*Ejemplo:*\n"
+            "`/comment 123 Por favor también agregar validación de entrada`",
+            parse_mode='Markdown'
+        )
+        return
+    
+    try:
+        issue_number = int(args[0])
+        comment_text = ' '.join(args[1:])
+    except ValueError:
+        await update.message.reply_text("❌ El número de issue debe ser un número válido.")
+        return
+    
+    if not github_token:
+        await update.message.reply_text(
+            "⚠️ *GitHub token no configurado*\n\n"
+            "Para comentar en issues, configura `GITHUB_TOKEN`.",
+            parse_mode='Markdown'
+        )
+        return
+    
+    await update.message.chat.send_action("typing")
+    
+    # Agregar información del usuario al comentario
+    full_comment = f"{comment_text}\n\n---\n*Comentario enviado desde Telegram por @{user.username or user.first_name}*"
+    
+    success = await github_add_comment(issue_number, full_comment)
+    
+    if success:
+        await update.message.reply_text(
+            f"✅ *Comentario agregado*\n\n"
+            f"Tu comentario fue agregado al issue #{issue_number}.\n\n"
+            f"🔗 [Ver issue](https://github.com/{GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME}/issues/{issue_number})",
+            parse_mode='Markdown',
+            disable_web_page_preview=True
+        )
+    else:
+        await update.message.reply_text(
+            f"❌ No se pudo agregar el comentario al issue #{issue_number}.\n"
+            "Verifica que el número de issue sea correcto.",
+            parse_mode='Markdown'
+        )
+
+
+# ==================== End Phase 2 Commands ====================
+
+
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Maneja mensajes de texto regulares con respuestas de IA."""
     if not update.message or not update.message.text:
@@ -451,11 +826,12 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
 
 def main() -> None:
     """Función principal para ejecutar el bot."""
-    global ai_client
+    global ai_client, github_token
     
     # Obtener el token del bot desde las variables de entorno
     token = os.getenv('TELEGRAM_BOT_TOKEN')
     sambanova_api_key = os.getenv('SAMBANOVA_API_KEY')
+    github_token = os.getenv('GITHUB_TOKEN')
     
     if not token or token == DEFAULT_TOKEN_PLACEHOLDER:
         logger.error("❌ Error: No se encontró el token del bot.")
@@ -477,11 +853,17 @@ def main() -> None:
         logger.info("✅ Cliente de SambaNova configurado correctamente.")
     else:
         logger.warning("⚠️ SambaNova API key no configurada. El bot funcionará sin IA.")
+    
+    # Verificar GitHub token
+    if github_token:
+        logger.info("✅ GitHub token configurado. Integración con GitHub API activa.")
+    else:
+        logger.warning("⚠️ GitHub token no configurado. Algunas funciones estarán limitadas.")
 
     # Crear la aplicación del bot
     application = Application.builder().token(token).build()
 
-    # Agregar manejadores de comandos
+    # Agregar manejadores de comandos básicos
     application.add_handler(CommandHandler("start", start))
     application.add_handler(CommandHandler("help", help_command))
     application.add_handler(CommandHandler("clear", clear_history))
@@ -491,6 +873,11 @@ def main() -> None:
     application.add_handler(CommandHandler("issue", issue_command))
     application.add_handler(CommandHandler("status", status_command))
     application.add_handler(CommandHandler("approve", approve_command))
+    
+    # Comandos de integración GitHub (Fase 2)
+    application.add_handler(CommandHandler("issues", issues_command))
+    application.add_handler(CommandHandler("activity", activity_command))
+    application.add_handler(CommandHandler("comment", comment_command))
 
     # Agregar manejador para mensajes de texto
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
