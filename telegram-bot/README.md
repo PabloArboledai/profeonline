@@ -1,6 +1,6 @@
 # 🤖 ProfeOnline Telegram Bot - AI Chat System
 
-Sistema de comunicación en tiempo real entre Telegram y una IA conversacional que puede interactuar con el repositorio de GitHub.
+Sistema de comunicación en tiempo real entre Telegram y una IA conversacional que puede interactuar con el repositorio de GitHub, **incluyendo integración con GitHub Copilot**.
 
 ## 🏗️ Arquitectura
 
@@ -11,12 +11,50 @@ Sistema de comunicación en tiempo real entre Telegram y una IA conversacional q
 │                 │      │                  │      │   Claude/Local) │
 └─────────────────┘      └────────┬─────────┘      └─────────────────┘
                                   │
-                                  │
-                         ┌────────▼─────────┐
+                                  ▼
+                         ┌──────────────────┐
                          │   GitHub API     │
-                         │   (Actions,      │
-                         │   Issues, PRs)   │
-                         └──────────────────┘
+                         │   (Issues, PRs)  │
+                         └────────┬─────────┘
+                                  │
+                                  ▼
+                         ┌──────────────────┐      ┌─────────────────┐
+                         │  GitHub Actions  │◄────►│ GitHub Copilot  │
+                         │  (Notifier)      │      │ (Coding Agent)  │
+                         └──────────────────┘      └─────────────────┘
+```
+
+## 🤖 Integración con GitHub Copilot
+
+### Flujo de Comunicación
+
+1. **Usuario envía mensaje** via `/copilot <instrucción>` en Telegram
+2. **Bot crea un Issue** en GitHub con etiquetas especiales
+3. **Copilot procesa** el issue y responde
+4. **GitHub Action detecta** la respuesta de Copilot
+5. **Bot notifica** al usuario en Telegram con la respuesta
+
+### Comandos Copilot
+
+| Comando | Descripción |
+|---------|-------------|
+| `/copilot <mensaje>` | Envía una solicitud a GitHub Copilot |
+| `/pending` | Ver tus solicitudes pendientes |
+
+### Ejemplo de Uso
+
+```
+Usuario: /copilot Crea una función para validar emails en Python
+
+Bot: ✅ Solicitud enviada a Copilot
+     📋 Issue #42 creado
+     ⏳ Copilot procesará tu solicitud...
+
+[Copilot responde en el issue]
+
+Bot: 🤖 ¡Copilot ha respondido!
+     📋 Issue #42
+     Respuesta: [código de la función]
 ```
 
 ## 🔒 Seguridad
@@ -49,6 +87,8 @@ telegram-bot/
 │   ├── bot.py              # Bot principal de Telegram
 │   ├── ai_handler.py       # Integración con IA (OpenAI/Claude)
 │   ├── github_handler.py   # Integración con GitHub API
+│   ├── copilot_bridge.py   # Puente Telegram ↔ GitHub Copilot
+│   ├── notify.py           # Script de notificaciones
 │   ├── security.py         # Validación y seguridad
 │   └── config.py           # Configuración desde env vars
 ├── config/
@@ -57,6 +97,10 @@ telegram-bot/
 ├── requirements.txt
 ├── Dockerfile
 └── README.md
+
+.github/workflows/
+├── telegram-bot-deploy.yml   # CI/CD del bot
+└── copilot-notifier.yml      # Notificador de respuestas Copilot
 ```
 
 ## 🚀 Instalación y Configuración

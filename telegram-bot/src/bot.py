@@ -1,6 +1,6 @@
 """
 Main Telegram Bot module.
-Integrates all components: AI, GitHub, Security.
+Integrates all components: AI, GitHub, Security, and Copilot Bridge.
 """
 import logging
 import sys
@@ -26,6 +26,7 @@ from security import (
 )
 from ai_handler import create_ai_handler, AIHandler
 from github_handler import GitHubHandler
+from copilot_bridge import CopilotBridge
 
 # Configure logging
 logging.basicConfig(
@@ -77,6 +78,14 @@ class ProfeOnlineBot:
         else:
             logger.warning("No GitHub PAT configured. GitHub features will be disabled.")
         
+        # Initialize Copilot Bridge
+        self.copilot_bridge: Optional[CopilotBridge] = None
+        if self.github_handler:
+            self.copilot_bridge = CopilotBridge(self.github_handler)
+            logger.info("Copilot Bridge initialized")
+        else:
+            logger.warning("Copilot Bridge disabled (requires GitHub PAT)")
+        
         # Initialize Telegram application
         self.app = Application.builder().token(settings.telegram_bot_token).build()
         self._register_handlers()
@@ -94,6 +103,10 @@ class ProfeOnlineBot:
         self.app.add_handler(CommandHandler("commits", self.commits_command))
         self.app.add_handler(CommandHandler("create_issue", self.create_issue_command))
         self.app.add_handler(CommandHandler("myid", self.myid_command))
+        
+        # Copilot Bridge commands
+        self.app.add_handler(CommandHandler("copilot", self.copilot_command))
+        self.app.add_handler(CommandHandler("pending", self.pending_command))
         
         # Message handler for direct chat
         self.app.add_handler(MessageHandler(
@@ -134,24 +147,28 @@ class ProfeOnlineBot:
         help_text = """
 🤖 **ProfeOnline Bot - Comandos**
 
-**Chat con IA:**
+**🤖 Copilot (GitHub):**
+• `/copilot <mensaje>` - Envía solicitud a GitHub Copilot
+• `/pending` - Ver solicitudes pendientes a Copilot
+
+**💬 Chat con IA:**
 • `/chat <mensaje>` - Envía un mensaje a la IA
 • `/clear` - Limpia el historial de conversación
 • O simplemente escribe un mensaje directo
 
-**GitHub:**
+**📊 GitHub:**
 • `/status` - Estado del repositorio
 • `/issues` - Lista issues abiertos
 • `/prs` - Lista pull requests abiertos
 • `/commits` - Commits recientes
 • `/create_issue <título>` - Crear nuevo issue
 
-**Otros:**
+**⚙️ Otros:**
 • `/start` - Mensaje de bienvenida
 • `/help` - Esta ayuda
 • `/myid` - Obtener tu ID de Telegram
 
-📝 Para hablar con la IA, usa /chat o escribe directamente.
+📝 **Tip:** Usa `/copilot` para comunicarte con GitHub Copilot y trabajar en el repositorio.
 """
         await update.message.reply_text(help_text, parse_mode="Markdown")
     
@@ -358,6 +375,106 @@ class ProfeOnlineBot:
             f"Nombre: {user.first_name} {user.last_name or ''}",
             parse_mode="Markdown"
         )
+    
+    async def copilot_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Handle /copilot command - Send request to GitHub Copilot via Issue."""
+        user_id = update.effective_user.id
+        
+        if not self.authenticator.is_authorized(user_id):
+            await update.message.reply_text("❌ No estás autorizado para usar este bot.")
+            return
+        
+        if not self.rate_limiter.is_allowed(user_id):
+            await update.message.reply_text("⚠️ Has excedido el límite de mensajes.")
+            return
+        
+        if not self.copilot_bridge:
+            await update.message.reply_text(
+                "⚠️ El puente con Copilot no está configurado.\n"
+                "Se necesita configurar GITHUB_PAT para esta funcionalidad."
+            )
+            return
+        
+        # Get the message
+        message_text = " ".join(context.args) if context.args else ""
+        if not message_text:
+            await update.message.reply_text(
+                "🤖 **Comando /copilot**\n\n"
+                "Envía una solicitud a GitHub Copilot.\n\n"
+                "**Uso:** `/copilot <tu mensaje o instrucción>`\n\n"
+                "**Ejemplos:**\n"
+                "• `/copilot Crea una función para validar emails`\n"
+                "• `/copilot Revisa el código de bot.py y sugiere mejoras`\n"
+                "• `/copilot Agrega tests para el módulo de seguridad`\n\n"
+                "Copilot responderá en un issue de GitHub y recibirás la notificación aquí.",
+                parse_mode="Markdown"
+            )
+            return
+        
+        # Sanitize input
+        message_text = sanitize_input(message_text, max_length=2000)
+        
+        # Validate input
+        if not validate_github_input(message_text):
+            await update.message.reply_text("❌ El mensaje contiene caracteres no permitidos.")
+            return
+        
+        # Send "processing" message
+        await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
+        
+        # Create the Copilot request
+        user = update.effective_user
+        request = self.copilot_bridge.create_copilot_request(
+            telegram_user_id=user.id,
+            telegram_chat_id=update.effective_chat.id,
+            telegram_username=user.username or str(user.id),
+            message=message_text
+        )
+        
+        if request:
+            await update.message.reply_text(
+                f"✅ **Solicitud enviada a Copilot**\n\n"
+                f"📋 Issue #{request.github_issue_number} creado\n"
+                f"📝 {message_text[:100]}{'...' if len(message_text) > 100 else ''}\n\n"
+                f"🔗 {request.github_issue_url}\n\n"
+                f"⏳ Copilot procesará tu solicitud y recibirás una notificación cuando responda.\n\n"
+                f"💡 Usa `/pending` para ver el estado de tus solicitudes.",
+                parse_mode="Markdown"
+            )
+        else:
+            await update.message.reply_text(
+                "❌ No se pudo crear la solicitud. Verifica que el GITHUB_PAT tenga permisos suficientes."
+            )
+    
+    async def pending_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Handle /pending command - Show pending Copilot requests."""
+        user_id = update.effective_user.id
+        
+        if not self.authenticator.is_authorized(user_id):
+            await update.message.reply_text("❌ No estás autorizado para usar este bot.")
+            return
+        
+        if not self.copilot_bridge:
+            await update.message.reply_text("⚠️ El puente con Copilot no está configurado.")
+            return
+        
+        # Get pending requests
+        pending = self.copilot_bridge.get_user_pending_requests(user_id)
+        
+        if not pending:
+            await update.message.reply_text(
+                "📋 **Solicitudes pendientes**\n\n"
+                "No tienes solicitudes pendientes a Copilot.\n\n"
+                "Usa `/copilot <mensaje>` para enviar una solicitud.",
+                parse_mode="Markdown"
+            )
+            return
+        
+        message = "📋 **Tus solicitudes pendientes:**\n\n"
+        for req in pending:
+            message += self.copilot_bridge.format_request_status(req) + "\n\n---\n\n"
+        
+        await update.message.reply_text(message, parse_mode="Markdown")
     
     async def error_handler(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Handle errors."""
