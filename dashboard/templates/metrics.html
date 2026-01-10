@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Métricas - Telegram-Copilot Dashboard</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script src="https://cdn.socket.io/4.6.0/socket.io.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        .metrics-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 1.5rem;
+            margin-bottom: 2rem;
+        }
+        
+        .metric-card {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 12px;
+            padding: 1.5rem;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        
+        .metric-card h3 {
+            font-size: 2.5rem;
+            margin: 0;
+            color: var(--primary-color);
+        }
+        
+        .metric-card p {
+            color: rgba(255, 255, 255, 0.7);
+            margin: 0.5rem 0 0;
+        }
+        
+        .metric-card .trend {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            margin-top: 0.5rem;
+            font-size: 0.9rem;
+        }
+        
+        .trend.up {
+            color: #4CAF50;
+        }
+        
+        .trend.down {
+            color: #F44336;
+        }
+        
+        .charts-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+            gap: 1.5rem;
+            margin-bottom: 2rem;
+        }
+        
+        .chart-card {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 12px;
+            padding: 1.5rem;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        
+        .chart-card h3 {
+            margin: 0 0 1rem;
+            font-size: 1.1rem;
+            color: #fff;
+        }
+        
+        .chart-container {
+            position: relative;
+            height: 300px;
+        }
+        
+        .time-range-selector {
+            display: flex;
+            gap: 0.5rem;
+            margin-bottom: 1.5rem;
+        }
+        
+        .time-btn {
+            padding: 0.5rem 1rem;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 20px;
+            background: transparent;
+            color: rgba(255, 255, 255, 0.7);
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+        
+        .time-btn.active {
+            background: var(--primary-color);
+            border-color: var(--primary-color);
+            color: #fff;
+        }
+        
+        .response-time-card {
+            background: linear-gradient(135deg, rgba(76, 175, 80, 0.1), rgba(76, 175, 80, 0.05));
+            border-color: rgba(76, 175, 80, 0.3);
+        }
+        
+        .response-time-stats {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 1rem;
+            margin-top: 1rem;
+        }
+        
+        .response-stat {
+            text-align: center;
+        }
+        
+        .response-stat .value {
+            font-size: 1.5rem;
+            font-weight: 600;
+            color: #4CAF50;
+        }
+        
+        .response-stat .label {
+            font-size: 0.8rem;
+            color: rgba(255, 255, 255, 0.6);
+        }
+        
+        .platform-stats {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 1rem;
+        }
+        
+        .platform-stat {
+            flex: 1;
+            min-width: 120px;
+            background: rgba(0, 0, 0, 0.2);
+            padding: 1rem;
+            border-radius: 8px;
+            text-align: center;
+        }
+        
+        .platform-stat .platform-icon {
+            font-size: 2rem;
+            margin-bottom: 0.5rem;
+        }
+        
+        .platform-stat .count {
+            font-size: 1.5rem;
+            font-weight: 600;
+            color: var(--primary-color);
+        }
+        
+        .platform-stat .platform-name {
+            font-size: 0.85rem;
+            color: rgba(255, 255, 255, 0.6);
+        }
+        
+        .activity-heatmap {
+            display: grid;
+            grid-template-columns: repeat(24, 1fr);
+            gap: 4px;
+        }
+        
+        .heatmap-cell {
+            aspect-ratio: 1;
+            border-radius: 4px;
+            background: rgba(255, 255, 255, 0.1);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.7rem;
+            cursor: pointer;
+            transition: transform 0.2s ease;
+        }
+        
+        .heatmap-cell:hover {
+            transform: scale(1.2);
+        }
+        
+        .heatmap-cell.level-0 { background: rgba(76, 175, 80, 0.1); }
+        .heatmap-cell.level-1 { background: rgba(76, 175, 80, 0.3); }
+        .heatmap-cell.level-2 { background: rgba(76, 175, 80, 0.5); }
+        .heatmap-cell.level-3 { background: rgba(76, 175, 80, 0.7); }
+        .heatmap-cell.level-4 { background: rgba(76, 175, 80, 0.9); }
+        
+        .heatmap-labels {
+            display: flex;
+            justify-content: space-between;
+            margin-top: 0.5rem;
+            font-size: 0.75rem;
+            color: rgba(255, 255, 255, 0.5);
+        }
+    </style>
+</head>
+<body>
+    <!-- Sidebar -->
+    <nav class="sidebar">
+        <div class="logo">
+            <h2>🤖 Bot Dashboard</h2>
+        </div>
+        <ul class="nav-links">
+            <li><a href="/"><span class="icon">📊</span> Dashboard</a></li>
+            <li><a href="/conversations"><span class="icon">💬</span> Conversaciones</a></li>
+            <li><a href="/pull-requests"><span class="icon">🔀</span> Pull Requests</a></li>
+            <li><a href="/code-editor"><span class="icon">📝</span> Editor de Código</a></li>
+            <li><a href="/metrics" class="active"><span class="icon">📈</span> Métricas</a></li>
+            <li><a href="/deploy"><span class="icon">🚀</span> Deploy</a></li>
+            <li><a href="/settings"><span class="icon">⚙️</span> Configuración</a></li>
+        </ul>
+        {% if user %}
+        <div class="sidebar-footer">
+            <div class="user-info-sidebar">
+                <img src="{{ user.avatar_url or '/static/img/default-avatar.png' }}" alt="Avatar" class="user-avatar">
+                <span>{{ user.username }}</span>
+            </div>
+            <a href="/logout" class="logout-link">Cerrar sesión</a>
+        </div>
+        {% endif %}
+    </nav>
+
+    <!-- Main Content -->
+    <main class="main-content">
+        <header class="top-bar">
+            <h1>📈 Métricas y Analíticas</h1>
+            <div class="header-actions">
+                <button class="btn btn-secondary" onclick="exportMetrics()">
+                    📥 Exportar
+                </button>
+                <button class="btn btn-primary" onclick="refreshMetrics()">
+                    🔄 Actualizar
+                </button>
+            </div>
+        </header>
+
+        <!-- Time Range Selector -->
+        <div class="time-range-selector">
+            <button class="time-btn active" data-days="7" onclick="changeTimeRange(7)">7 días</button>
+            <button class="time-btn" data-days="14" onclick="changeTimeRange(14)">14 días</button>
+            <button class="time-btn" data-days="30" onclick="changeTimeRange(30)">30 días</button>
+            <button class="time-btn" data-days="90" onclick="changeTimeRange(90)">90 días</button>
+        </div>
+
+        <!-- Overview Metrics -->
+        <section class="metrics-grid">
+            <div class="metric-card">
+                <h3 id="total-messages">0</h3>
+                <p>Mensajes Totales</p>
+                <div class="trend up" id="messages-trend">
+                    <span>↑</span> <span>+0% vs período anterior</span>
+                </div>
+            </div>
+            <div class="metric-card">
+                <h3 id="copilot-requests">0</h3>
+                <p>Solicitudes a Copilot</p>
+                <div class="trend up" id="copilot-trend">
+                    <span>↑</span> <span>+0% vs período anterior</span>
+                </div>
+            </div>
+            <div class="metric-card">
+                <h3 id="completion-rate">0%</h3>
+                <p>Tasa de Completado</p>
+            </div>
+            <div class="metric-card response-time-card">
+                <h3 id="avg-response-time">--</h3>
+                <p>Tiempo de Respuesta Promedio</p>
+                <div class="response-time-stats">
+                    <div class="response-stat">
+                        <div class="value" id="min-response">--</div>
+                        <div class="label">Mínimo</div>
+                    </div>
+                    <div class="response-stat">
+                        <div class="value" id="avg-response">--</div>
+                        <div class="label">Promedio</div>
+                    </div>
+                    <div class="response-stat">
+                        <div class="value" id="max-response">--</div>
+                        <div class="label">Máximo</div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Charts -->
+        <section class="charts-grid">
+            <div class="chart-card">
+                <h3>📊 Actividad Diaria</h3>
+                <div class="chart-container">
+                    <canvas id="activity-chart"></canvas>
+                </div>
+            </div>
+            <div class="chart-card">
+                <h3>📱 Mensajes por Plataforma</h3>
+                <div class="platform-stats" id="platform-stats">
+                    <div class="platform-stat">
+                        <div class="platform-icon">📱</div>
+                        <div class="count">0</div>
+                        <div class="platform-name">Telegram</div>
+                    </div>
+                    <div class="platform-stat">
+                        <div class="platform-icon">🤖</div>
+                        <div class="count">0</div>
+                        <div class="platform-name">Copilot</div>
+                    </div>
+                    <div class="platform-stat">
+                        <div class="platform-icon">🖥️</div>
+                        <div class="count">0</div>
+                        <div class="platform-name">Dashboard</div>
+                    </div>
+                </div>
+                <div class="chart-container" style="margin-top: 1rem;">
+                    <canvas id="platform-chart"></canvas>
+                </div>
+            </div>
+        </section>
+
+        <section class="charts-grid">
+            <div class="chart-card">
+                <h3>🕐 Actividad por Hora</h3>
+                <div class="activity-heatmap" id="hourly-heatmap">
+                    <!-- Generated by JS -->
+                </div>
+                <div class="heatmap-labels">
+                    <span>00:00</span>
+                    <span>06:00</span>
+                    <span>12:00</span>
+                    <span>18:00</span>
+                    <span>23:00</span>
+                </div>
+            </div>
+            <div class="chart-card">
+                <h3>⏱️ Tiempos de Respuesta</h3>
+                <div class="chart-container">
+                    <canvas id="response-time-chart"></canvas>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+    <script>
+        let activityChart, platformChart, responseTimeChart;
+        let currentDays = 7;
+        
+        document.addEventListener('DOMContentLoaded', () => {
+            initCharts();
+            loadMetrics();
+        });
+        
+        function initCharts() {
+            // Activity Chart
+            const activityCtx = document.getElementById('activity-chart').getContext('2d');
+            activityChart = new Chart(activityCtx, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label: 'Mensajes',
+                        data: [],
+                        borderColor: '#4CAF50',
+                        backgroundColor: 'rgba(76, 175, 80, 0.1)',
+                        fill: true,
+                        tension: 0.4
+                    }, {
+                        label: 'Solicitudes Copilot',
+                        data: [],
+                        borderColor: '#2196F3',
+                        backgroundColor: 'rgba(33, 150, 243, 0.1)',
+                        fill: true,
+                        tension: 0.4
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            labels: { color: '#fff' }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            ticks: { color: 'rgba(255,255,255,0.7)' },
+                            grid: { color: 'rgba(255,255,255,0.1)' }
+                        },
+                        y: {
+                            ticks: { color: 'rgba(255,255,255,0.7)' },
+                            grid: { color: 'rgba(255,255,255,0.1)' }
+                        }
+                    }
+                }
+            });
+            
+            // Platform Chart
+            const platformCtx = document.getElementById('platform-chart').getContext('2d');
+            platformChart = new Chart(platformCtx, {
+                type: 'doughnut',
+                data: {
+                    labels: ['Telegram', 'Copilot', 'Dashboard'],
+                    datasets: [{
+                        data: [0, 0, 0],
+                        backgroundColor: ['#4CAF50', '#2196F3', '#FF9800']
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'bottom',
+                            labels: { color: '#fff' }
+                        }
+                    }
+                }
+            });
+            
+            // Response Time Chart
+            const responseCtx = document.getElementById('response-time-chart').getContext('2d');
+            responseTimeChart = new Chart(responseCtx, {
+                type: 'bar',
+                data: {
+                    labels: ['< 1 min', '1-5 min', '5-15 min', '15-30 min', '> 30 min'],
+                    datasets: [{
+                        label: 'Respuestas',
+                        data: [0, 0, 0, 0, 0],
+                        backgroundColor: [
+                            'rgba(76, 175, 80, 0.8)',
+                            'rgba(139, 195, 74, 0.8)',
+                            'rgba(255, 193, 7, 0.8)',
+                            'rgba(255, 152, 0, 0.8)',
+                            'rgba(244, 67, 54, 0.8)'
+                        ]
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false }
+                    },
+                    scales: {
+                        x: {
+                            ticks: { color: 'rgba(255,255,255,0.7)' },
+                            grid: { color: 'rgba(255,255,255,0.1)' }
+                        },
+                        y: {
+                            ticks: { color: 'rgba(255,255,255,0.7)' },
+                            grid: { color: 'rgba(255,255,255,0.1)' }
+                        }
+                    }
+                }
+            });
+        }
+        
+        function loadMetrics() {
+            fetch(`/api/metrics?days=${currentDays}`)
+                .then(r => r.json())
+                .then(data => {
+                    updateOverviewStats(data);
+                    updateCharts(data);
+                    updateHourlyHeatmap(data.hourly_distribution);
+                })
+                .catch(err => {
+                    console.error('Error loading metrics:', err);
+                });
+        }
+        
+        function updateOverviewStats(data) {
+            // Calculate totals from daily data
+            let totalMessages = 0;
+            let totalCopilotRequests = 0;
+            
+            Object.values(data.daily || {}).forEach(day => {
+                Object.entries(day).forEach(([key, value]) => {
+                    if (key.includes('message')) totalMessages += value;
+                    if (key.includes('copilot')) totalCopilotRequests += value;
+                });
+            });
+            
+            document.getElementById('total-messages').textContent = formatNumber(totalMessages);
+            document.getElementById('copilot-requests').textContent = formatNumber(totalCopilotRequests);
+            
+            // Response times
+            const rt = data.response_times || {};
+            if (rt.avg_response_minutes) {
+                document.getElementById('avg-response-time').textContent = formatTime(rt.avg_response_minutes);
+                document.getElementById('min-response').textContent = formatTime(rt.min_response_minutes);
+                document.getElementById('avg-response').textContent = formatTime(rt.avg_response_minutes);
+                document.getElementById('max-response').textContent = formatTime(rt.max_response_minutes);
+            }
+            
+            // Completion rate
+            const completed = rt.total_responses || 0;
+            const pending = (data.summary?.copilot?.pending?.count || 0);
+            const total = completed + pending;
+            const rate = total > 0 ? Math.round((completed / total) * 100) : 0;
+            document.getElementById('completion-rate').textContent = rate + '%';
+            
+            // Platform stats
+            const platforms = data.messages_by_platform || {};
+            document.getElementById('platform-stats').innerHTML = `
+                <div class="platform-stat">
+                    <div class="platform-icon">📱</div>
+                    <div class="count">${formatNumber(platforms.telegram || 0)}</div>
+                    <div class="platform-name">Telegram</div>
+                </div>
+                <div class="platform-stat">
+                    <div class="platform-icon">🤖</div>
+                    <div class="count">${formatNumber(platforms.copilot || 0)}</div>
+                    <div class="platform-name">Copilot</div>
+                </div>
+                <div class="platform-stat">
+                    <div class="platform-icon">🖥️</div>
+                    <div class="count">${formatNumber(platforms.dashboard || 0)}</div>
+                    <div class="platform-name">Dashboard</div>
+                </div>
+            `;
+            
+            // Update platform chart
+            platformChart.data.datasets[0].data = [
+                platforms.telegram || 0,
+                platforms.copilot || 0,
+                platforms.dashboard || 0
+            ];
+            platformChart.update();
+        }
+        
+        function updateCharts(data) {
+            // Update activity chart with daily data
+            const daily = data.daily || {};
+            const dates = Object.keys(daily).sort();
+            
+            const messagesData = dates.map(d => {
+                const dayData = daily[d];
+                let count = 0;
+                Object.entries(dayData).forEach(([k, v]) => {
+                    if (!k.includes('copilot')) count += v;
+                });
+                return count;
+            });
+            
+            const copilotData = dates.map(d => {
+                const dayData = daily[d];
+                let count = 0;
+                Object.entries(dayData).forEach(([k, v]) => {
+                    if (k.includes('copilot')) count += v;
+                });
+                return count;
+            });
+            
+            activityChart.data.labels = dates.map(d => formatDateShort(d));
+            activityChart.data.datasets[0].data = messagesData;
+            activityChart.data.datasets[1].data = copilotData;
+            activityChart.update();
+        }
+        
+        function updateHourlyHeatmap(hourlyData) {
+            const container = document.getElementById('hourly-heatmap');
+            const maxValue = Math.max(...Object.values(hourlyData || {}), 1);
+            
+            let html = '';
+            for (let i = 0; i < 24; i++) {
+                const hour = i.toString().padStart(2, '0');
+                const value = hourlyData?.[hour] || 0;
+                const level = Math.min(4, Math.floor((value / maxValue) * 5));
+                html += `<div class="heatmap-cell level-${level}" title="${hour}:00 - ${value} mensajes">${value}</div>`;
+            }
+            container.innerHTML = html;
+        }
+        
+        function changeTimeRange(days) {
+            currentDays = days;
+            document.querySelectorAll('.time-btn').forEach(b => b.classList.remove('active'));
+            document.querySelector(`[data-days="${days}"]`).classList.add('active');
+            loadMetrics();
+        }
+        
+        function refreshMetrics() {
+            loadMetrics();
+            showToast('Métricas actualizadas', 'success');
+        }
+        
+        function exportMetrics() {
+            fetch(`/api/metrics?days=${currentDays}`)
+                .then(r => r.json())
+                .then(data => {
+                    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `metrics-${currentDays}days.json`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                    showToast('Métricas exportadas', 'success');
+                });
+        }
+        
+        function formatNumber(num) {
+            if (num >= 1000000) return (num / 1000000).toFixed(1) + 'M';
+            if (num >= 1000) return (num / 1000).toFixed(1) + 'K';
+            return num.toString();
+        }
+        
+        function formatTime(minutes) {
+            if (!minutes) return '--';
+            if (minutes < 1) return '< 1 min';
+            if (minutes < 60) return Math.round(minutes) + ' min';
+            return Math.round(minutes / 60) + 'h ' + Math.round(minutes % 60) + 'm';
+        }
+        
+        function formatDateShort(dateStr) {
+            const date = new Date(dateStr);
+            return date.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
+        }
+    </script>
+</body>
+</html>

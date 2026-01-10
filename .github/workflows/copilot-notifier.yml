@@ -1,0 +1,147 @@
+# GitHub Actions workflow to notify Telegram when Copilot responds to an issue
+name: Copilot Response Notifier
+
+on:
+  issue_comment:
+    types: [created]
+  issues:
+    types: [closed]
+
+permissions:
+  contents: read
+  issues: read
+
+jobs:
+  notify-telegram:
+    name: Notify Telegram of Copilot Response
+    runs-on: ubuntu-latest
+    # Only run if the comment is from copilot bot or github-actions bot
+    if: |
+      (github.event_name == 'issue_comment' && 
+       (github.event.comment.user.login == 'copilot[bot]' || 
+        github.event.comment.user.login == 'github-actions[bot]' ||
+        github.event.comment.user.type == 'Bot')) ||
+      (github.event_name == 'issues' && github.event.action == 'closed')
+    
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          pip install requests==2.31.0 python-telegram-bot==21.0
+
+      - name: Extract issue info and notify
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python << 'EOF'
+          import os
+          import json
+          import requests
+
+          def send_telegram_message(bot_token, chat_id, message):
+              """Send message to Telegram."""
+              url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
+              payload = {
+                  "chat_id": chat_id,
+                  "text": message,
+                  "parse_mode": "Markdown"
+              }
+              try:
+                  response = requests.post(url, json=payload)
+                  response.raise_for_status()
+                  print(f"Message sent to chat {chat_id}")
+                  return True
+              except Exception as e:
+                  print(f"Failed to send message: {e}")
+                  return False
+
+          def load_pending_requests():
+              """Load pending requests from file."""
+              try:
+                  with open('telegram-bot/pending_copilot_requests.json', 'r') as f:
+                      return json.load(f)
+              except FileNotFoundError:
+                  print("No pending requests file found")
+                  return {}
+              except Exception as e:
+                  print(f"Error loading requests: {e}")
+                  return {}
+
+          # Get environment variables
+          bot_token = os.environ.get('TELEGRAM_BOT_TOKEN')
+          if not bot_token:
+              print("TELEGRAM_BOT_TOKEN not set")
+              exit(0)
+
+          # Parse GitHub event
+          event_name = os.environ.get('GITHUB_EVENT_NAME')
+          event_path = os.environ.get('GITHUB_EVENT_PATH')
+          
+          with open(event_path, 'r') as f:
+              event = json.load(f)
+
+          issue_number = event.get('issue', {}).get('number')
+          if not issue_number:
+              print("No issue number found")
+              exit(0)
+
+          # Load pending requests to find the Telegram chat
+          pending = load_pending_requests()
+          request = pending.get(str(issue_number))
+          
+          if not request:
+              print(f"Issue #{issue_number} not found in pending requests")
+              exit(0)
+
+          chat_id = request.get('telegram_chat_id')
+          if not chat_id:
+              print("No chat_id found for this request")
+              exit(0)
+
+          # Prepare message based on event type
+          if event_name == 'issue_comment':
+              comment_body = event.get('comment', {}).get('body', '')
+              comment_author = event.get('comment', {}).get('user', {}).get('login', 'Unknown')
+              issue_url = event.get('issue', {}).get('html_url', '')
+              
+              # Truncate long responses
+              if len(comment_body) > 1500:
+                  comment_body = comment_body[:1500] + "...\n\n_(Respuesta truncada, ver completa en GitHub)_"
+              
+              message = (
+                  f"🤖 **¡Copilot ha respondido!**\n\n"
+                  f"📋 Issue #{issue_number}\n"
+                  f"👤 Respondió: {comment_author}\n\n"
+                  f"**Respuesta:**\n{comment_body}\n\n"
+                  f"🔗 [Ver en GitHub]({issue_url})"
+              )
+          elif event_name == 'issues' and event.get('action') == 'closed':
+              issue_url = event.get('issue', {}).get('html_url', '')
+              message = (
+                  f"🔒 **Issue cerrado**\n\n"
+                  f"📋 Issue #{issue_number} ha sido cerrado.\n"
+                  f"🔗 [Ver en GitHub]({issue_url})"
+              )
+          else:
+              print("Event type not handled")
+              exit(0)
+
+          # Send notification
+          send_telegram_message(bot_token, chat_id, message)
+          print(f"Notification sent for issue #{issue_number}")
+          EOF
+
+      - name: Update request status
+        if: github.event_name == 'issue_comment'
+        run: |
+          echo "Request status would be updated here in a production setup"
+          echo "Issue: ${{ github.event.issue.number }}"
+          echo "Comment by: ${{ github.event.comment.user.login }}"

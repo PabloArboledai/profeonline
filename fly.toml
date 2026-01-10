@@ -1,0 +1,27 @@
+# fly.toml - Configuración para Fly.io
+# Documentación: https://fly.io/docs/reference/configuration/
+
+app = "profeonline-telegram-bot"
+primary_region = "mia"  # Miami - cercano a México/Latinoamérica
+
+[build]
+  dockerfile = "telegram-bot/Dockerfile"
+
+[env]
+  GITHUB_REPO = "PabloArboledai/profeonline"
+  BOT_MODE = "polling"
+  PYTHON_UNBUFFERED = "1"
+
+# No exponer puertos HTTP - es un bot de polling, no un servidor web
+# Si usas webhooks, descomenta esto:
+# [[services]]
+#   internal_port = 8443
+#   protocol = "tcp"
+#   [[services.ports]]
+#     port = 443
+
+# Configuración de recursos (free tier)
+[[vm]]
+  cpu_kind = "shared"
+  cpus = 1
+  memory_mb = 256
