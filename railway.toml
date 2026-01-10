@@ -1,0 +1,5 @@
+[build]
+  builder = "nixpacks"
+
+[deploy]
+  startCommand = "cd telegram-bot && pip install -r requirements.txt && python src/bot.py"
