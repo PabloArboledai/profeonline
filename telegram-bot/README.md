@@ -157,10 +157,16 @@ docker run -d \
 
 ### Validación de Usuarios
 
-El bot solo responde a usuarios en la lista blanca:
+El bot puede funcionar de dos maneras:
 
+**Modo abierto** (sin whitelist):
 ```python
-ALLOWED_USER_IDS = [123456789, 987654321]  # Tu ID de Telegram
+ALLOWED_USER_IDS=  # Vacío = responde a TODOS los usuarios
+```
+
+**Modo restringido** (con whitelist):
+```python
+ALLOWED_USER_IDS=123456789,987654321  # Solo estos usuarios pueden usar el bot
 ```
 
 Para obtener tu ID de Telegram, usa @userinfobot o @getmyid_bot.

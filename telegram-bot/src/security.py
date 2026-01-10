@@ -56,10 +56,18 @@ class UserAuthenticator:
     
     def __init__(self, allowed_user_ids: Set[int]):
         self._allowed_users = allowed_user_ids
-        logger.info(f"Authenticator initialized with {len(allowed_user_ids)} allowed users")
+        self._allow_all = len(allowed_user_ids) == 0
+        if self._allow_all:
+            logger.info("Authenticator initialized in OPEN mode - all users allowed")
+        else:
+            logger.info(f"Authenticator initialized with {len(allowed_user_ids)} allowed users")
     
     def is_authorized(self, user_id: int) -> bool:
-        """Check if user is authorized."""
+        """Check if user is authorized. If whitelist is empty, allow all users."""
+        # If no whitelist configured, allow everyone
+        if self._allow_all:
+            return True
+        
         is_allowed = user_id in self._allowed_users
         if not is_allowed:
             logger.warning(f"Unauthorized access attempt from user_id: {user_id}")
