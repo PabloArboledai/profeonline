@@ -168,10 +168,9 @@ def require_rate_limit(rate_limiter: RateLimiter):
         async def wrapper(update, context, *args, **kwargs):
             user_id = update.effective_user.id
             if not rate_limiter.is_allowed(user_id):
-                remaining = rate_limiter.get_remaining(user_id)
                 await update.message.reply_text(
-                    f"⚠️ Has excedido el límite de mensajes.\n"
-                    f"Por favor espera un momento antes de continuar."
+                    "⚠️ Has excedido el límite de mensajes.\n"
+                    "Por favor espera un momento antes de continuar."
                 )
                 return
             return await func(update, context, *args, **kwargs)

@@ -26,6 +26,8 @@ jobs:
   test:
     name: Run Tests
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -89,6 +91,7 @@ jobs:
     needs: build
     if: github.ref == 'refs/heads/main'
     environment: production
+    permissions: {}
     
     steps:
       - name: Deploy notification

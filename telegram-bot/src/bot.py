@@ -326,10 +326,16 @@ class ProfeOnlineBot:
             await update.message.reply_text("❌ El título contiene caracteres no permitidos.")
             return
         
-        # Create issue
+        # Create issue with sanitized user info
+        username = update.effective_user.username
+        if username:
+            # Sanitize username to prevent injection
+            username = sanitize_input(str(username), max_length=100)
+        creator_info = f"@{username}" if username else f"user_id:{user_id}"
+        
         issue = self.github_handler.create_issue(
             title=title,
-            body=f"Issue creado via Telegram por usuario {update.effective_user.username or user_id}"
+            body=f"Issue creado via Telegram por {creator_info}"
         )
         
         if issue:
