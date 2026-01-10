@@ -16,14 +16,25 @@
         <ul class="nav-links">
             <li><a href="/" class="active"><span class="icon">📊</span> Dashboard</a></li>
             <li><a href="/conversations"><span class="icon">💬</span> Conversaciones</a></li>
+            <li><a href="/pull-requests"><span class="icon">🔀</span> Pull Requests</a></li>
+            <li><a href="/code-editor"><span class="icon">📝</span> Editor de Código</a></li>
+            <li><a href="/metrics"><span class="icon">📈</span> Métricas</a></li>
             <li><a href="/deploy"><span class="icon">🚀</span> Deploy</a></li>
             <li><a href="/settings"><span class="icon">⚙️</span> Configuración</a></li>
         </ul>
         <div class="sidebar-footer">
+            {% if user %}
+            <div class="user-info-sidebar">
+                <img src="{{ user.avatar_url or '/static/img/default-avatar.png' }}" alt="Avatar" class="user-avatar">
+                <span>{{ user.username }}</span>
+            </div>
+            <a href="/logout" class="logout-link">Cerrar sesión</a>
+            {% else %}
             <div class="status-indicator" id="connection-status">
                 <span class="dot disconnected"></span>
                 <span>Desconectado</span>
             </div>
+            {% endif %}
         </div>
     </nav>
 
