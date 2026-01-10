@@ -1,0 +1,21 @@
+{
+  "name": "profeonline-telegram-bot",
+  "scripts": {
+    "start": "cd telegram-bot && python src/bot.py"
+  },
+  "env": {
+    "PYTHON_VERSION": "3.11"
+  },
+  "formation": {
+    "worker": {
+      "quantity": 1,
+      "size": "eco"
+    }
+  },
+  "addons": [],
+  "buildpacks": [
+    {
+      "url": "heroku/python"
+    }
+  ]
+}
