@@ -1,15 +1,15 @@
-# ProfeOnline 📚
+# ProfeOnline 🤖
 
-Plataforma de tutorías online que conecta profesores con estudiantes para clases particulares virtuales.
+Plataforma de automatización de chats que conecta agentes de GitHub con Telegram para gestionar repositorios, issues, pull requests y más desde tu chat de Telegram.
 
 ## 🌟 Características
 
-- **Perfiles de Profesores**: Los profesores pueden crear perfiles detallados con su experiencia, especialidades y disponibilidad.
-- **Búsqueda de Tutores**: Los estudiantes pueden buscar tutores por materia, precio, disponibilidad y calificaciones.
-- **Reserva de Clases**: Sistema intuitivo para programar clases virtuales.
-- **Videollamadas Integradas**: Realiza clases en vivo directamente en la plataforma.
-- **Sistema de Calificaciones**: Los estudiantes pueden calificar y dejar reseñas de sus profesores.
-- **Panel de Control**: Dashboard personalizado para profesores y estudiantes.
+- **Integración GitHub-Telegram**: Conecta tu cuenta de GitHub con Telegram para recibir notificaciones y ejecutar comandos.
+- **Agentes Inteligentes**: Configura agentes automatizados que responden a eventos de GitHub.
+- **Gestión de Repositorios**: Crea issues, revisa PRs, merge y más desde Telegram.
+- **Notificaciones en Tiempo Real**: Recibe alertas instantáneas de actividad en tus repositorios.
+- **Comandos Personalizables**: Define comandos personalizados para automatizar tareas repetitivas.
+- **Panel de Control**: Dashboard para gestionar tus agentes y configuraciones.
 
 ## 🚀 Tecnologías
 
@@ -24,6 +24,8 @@ Plataforma de tutorías online que conecta profesores con estudiantes para clase
 
 - Node.js 18 o superior
 - npm 9 o superior
+- Token de Bot de Telegram
+- Token de acceso de GitHub
 
 ## 🛠️ Instalación
 

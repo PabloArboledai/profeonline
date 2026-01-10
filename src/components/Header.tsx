@@ -1,14 +1,16 @@
 import React, { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import { useAgents } from '../context/AgentsContext';
 
 export const Header: React.FC = () => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const location = useLocation();
+  const { unreadCount } = useAgents();
 
   const navLinks = [
     { path: '/', label: 'Inicio' },
-    { path: '/profesores', label: 'Profesores' },
-    { path: '/sobre-nosotros', label: 'Sobre Nosotros' },
+    { path: '/agentes', label: 'Agentes' },
+    { path: '/documentacion', label: 'Documentación' },
     { path: '/contacto', label: 'Contacto' },
   ];
 
@@ -20,7 +22,7 @@ export const Header: React.FC = () => {
         <div className="flex justify-between items-center h-16">
           {/* Logo */}
           <Link to="/" className="flex items-center space-x-2">
-            <span className="text-2xl">📚</span>
+            <span className="text-2xl">🤖</span>
             <span className="text-xl font-bold text-primary-600">ProfeOnline</span>
           </Link>
 
@@ -43,8 +45,13 @@ export const Header: React.FC = () => {
 
           {/* CTA Buttons */}
           <div className="hidden md:flex items-center space-x-4">
+            {unreadCount > 0 && (
+              <span className="bg-red-500 text-white text-xs px-2 py-1 rounded-full">
+                {unreadCount}
+              </span>
+            )}
             <button className="btn btn-outline text-sm">Iniciar Sesión</button>
-            <button className="btn btn-primary text-sm">Registrarse</button>
+            <button className="btn btn-primary text-sm">Conectar GitHub</button>
           </div>
 
           {/* Mobile Menu Button */}
@@ -96,7 +103,7 @@ export const Header: React.FC = () => {
               ))}
               <div className="flex flex-col space-y-2 pt-4 border-t">
                 <button className="btn btn-outline text-sm w-full">Iniciar Sesión</button>
-                <button className="btn btn-primary text-sm w-full">Registrarse</button>
+                <button className="btn btn-primary text-sm w-full">Conectar GitHub</button>
               </div>
             </div>
           </div>

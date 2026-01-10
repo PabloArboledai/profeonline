@@ -24,45 +24,45 @@ export const ContactPage: React.FC = () => {
 
   const contactInfo = [
     {
+      icon: '💬',
+      title: 'Telegram',
+      content: '@profeonline_support',
+      description: 'Respuesta en minutos',
+    },
+    {
       icon: '📧',
       title: 'Email',
-      content: 'info@profeonline.com',
-      description: 'Respondemos en menos de 24 horas',
+      content: 'support@profeonline.com',
+      description: 'Respondemos en 24h',
     },
     {
-      icon: '📱',
-      title: 'Teléfono',
-      content: '+34 900 123 456',
-      description: 'Lun-Vie 9:00-18:00',
-    },
-    {
-      icon: '📍',
-      title: 'Dirección',
-      content: 'Madrid, España',
-      description: 'Calle Ejemplo 123',
+      icon: '🐙',
+      title: 'GitHub',
+      content: 'github.com/PabloArboledai',
+      description: 'Issues y contribuciones',
     },
   ];
 
   const faqs = [
     {
-      question: '¿Cómo me registro como profesor?',
+      question: '¿Cómo conecto mi bot de Telegram?',
       answer:
-        'Puedes registrarte haciendo clic en "Soy Profesor" en la página principal y completando el formulario de registro.',
+        'Crea un bot con @BotFather, obtén el token, y pégalo en la configuración de tu agente en ProfeOnline.',
     },
     {
-      question: '¿Cómo funcionan las clases online?',
+      question: '¿ProfeOnline es gratuito?',
       answer:
-        'Las clases se realizan a través de nuestra plataforma de videollamadas integrada. Solo necesitas conexión a internet y un dispositivo con cámara.',
+        'Sí, ofrecemos un plan gratuito con hasta 3 agentes. Para funcionalidades avanzadas, consulta nuestros planes premium.',
     },
     {
-      question: '¿Cuál es el método de pago?',
+      question: '¿Puedo usar varios repositorios?',
       answer:
-        'Aceptamos tarjetas de crédito/débito y PayPal. El pago se procesa de forma segura antes de cada clase.',
+        'Sí, puedes conectar múltiples repositorios de GitHub y crear agentes independientes para cada uno.',
     },
     {
-      question: '¿Puedo cancelar una clase reservada?',
+      question: '¿Los datos de mi repositorio están seguros?',
       answer:
-        'Sí, puedes cancelar hasta 24 horas antes de la clase para obtener un reembolso completo.',
+        'Solo accedemos a los eventos que configuras. No almacenamos código fuente ni datos sensibles de tus repositorios.',
     },
   ];
 
@@ -73,8 +73,8 @@ export const ContactPage: React.FC = () => {
         <div className="container-custom text-center">
           <h1 className="text-4xl md:text-5xl font-bold mb-6">Contacto</h1>
           <p className="text-xl text-primary-100 max-w-2xl mx-auto">
-            ¿Tienes alguna pregunta? Estamos aquí para ayudarte. Contáctanos y te
-            responderemos lo antes posible.
+            ¿Tienes preguntas o necesitas ayuda? Estamos aquí para asistirte
+            en la configuración de tus agentes.
           </p>
         </div>
       </section>
@@ -159,10 +159,10 @@ export const ContactPage: React.FC = () => {
                     className="input"
                   >
                     <option value="">Selecciona un asunto</option>
-                    <option value="general">Consulta general</option>
-                    <option value="support">Soporte técnico</option>
+                    <option value="setup">Ayuda con configuración</option>
+                    <option value="bug">Reportar un bug</option>
+                    <option value="feature">Solicitar funcionalidad</option>
                     <option value="billing">Facturación</option>
-                    <option value="teacher">Quiero ser profesor</option>
                     <option value="other">Otro</option>
                   </select>
                 </div>
@@ -178,7 +178,7 @@ export const ContactPage: React.FC = () => {
                     required
                     rows={5}
                     className="input resize-none"
-                    placeholder="¿En qué podemos ayudarte?"
+                    placeholder="Describe tu consulta con el mayor detalle posible..."
                   />
                 </div>
 
@@ -202,25 +202,44 @@ export const ContactPage: React.FC = () => {
 
               <div className="mt-8 p-6 bg-primary-50 rounded-xl">
                 <h3 className="font-semibold text-gray-900 mb-2">
-                  ¿No encuentras lo que buscas?
+                  ¿Prefieres ayuda en tiempo real?
                 </h3>
                 <p className="text-gray-600 mb-4">
-                  Visita nuestro centro de ayuda para más información.
+                  Únete a nuestra comunidad de Telegram para soporte instantáneo.
                 </p>
-                <button className="btn btn-outline">Ir al Centro de Ayuda</button>
+                <a
+                  href="https://t.me/profeonline_community"
+                  className="btn btn-primary inline-block"
+                >
+                  Unirse a Telegram
+                </a>
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Map placeholder */}
-      <section className="h-96 bg-gray-200 relative">
-        <div className="absolute inset-0 flex items-center justify-center">
-          <div className="text-center">
-            <span className="text-6xl">📍</span>
-            <p className="text-gray-600 mt-4">Mapa de ubicación</p>
-            <p className="text-gray-500 text-sm">Madrid, España</p>
+      {/* GitHub Section */}
+      <section className="py-16 bg-gray-50">
+        <div className="container-custom text-center">
+          <h2 className="text-3xl font-bold text-gray-900 mb-4">Open Source</h2>
+          <p className="text-gray-600 max-w-2xl mx-auto mb-8">
+            ProfeOnline es un proyecto de código abierto. Puedes contribuir, reportar bugs
+            o solicitar funcionalidades directamente en GitHub.
+          </p>
+          <div className="flex justify-center gap-4">
+            <a
+              href="https://github.com/PabloArboledai/profeonline"
+              className="btn btn-primary"
+            >
+              ⭐ Star en GitHub
+            </a>
+            <a
+              href="https://github.com/PabloArboledai/profeonline/issues/new"
+              className="btn btn-outline"
+            >
+              Reportar Issue
+            </a>
           </div>
         </div>
       </section>

@@ -1,25 +1,25 @@
 import { Routes, Route } from 'react-router-dom';
-import { TeachersProvider } from './context/TeachersContext';
+import { AgentsProvider } from './context/AgentsContext';
 import { Layout } from './components/Layout';
 import { HomePage } from './pages/HomePage';
-import { TeachersPage } from './pages/TeachersPage';
-import { TeacherDetailPage } from './pages/TeacherDetailPage';
-import { AboutPage } from './pages/AboutPage';
+import { AgentsPage } from './pages/AgentsPage';
+import { AgentDetailPage } from './pages/AgentDetailPage';
+import { DocumentationPage } from './pages/DocumentationPage';
 import { ContactPage } from './pages/ContactPage';
 
 function App() {
   return (
-    <TeachersProvider>
+    <AgentsProvider>
       <Layout>
         <Routes>
           <Route path="/" element={<HomePage />} />
-          <Route path="/profesores" element={<TeachersPage />} />
-          <Route path="/profesores/:id" element={<TeacherDetailPage />} />
-          <Route path="/sobre-nosotros" element={<AboutPage />} />
+          <Route path="/agentes" element={<AgentsPage />} />
+          <Route path="/agentes/:id" element={<AgentDetailPage />} />
+          <Route path="/documentacion" element={<DocumentationPage />} />
           <Route path="/contacto" element={<ContactPage />} />
         </Routes>
       </Layout>
-    </TeachersProvider>
+    </AgentsProvider>
   );
 }
 
