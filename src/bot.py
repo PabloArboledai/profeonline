@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 ProfeOnline Telegram Bot
-Bot de Telegram para recibir comandos y responder mensajes usando IA.
+Bot de Telegram para recibir comandos y responder mensajes usando IA (SambaNova).
 """
 
 import os
@@ -16,9 +16,13 @@ load_dotenv()
 
 # Constantes
 DEFAULT_TOKEN_PLACEHOLDER = 'your_bot_token_here'
-DEFAULT_OPENAI_PLACEHOLDER = 'your_openai_api_key_here'
+DEFAULT_API_KEY_PLACEHOLDER = 'your_api_key_here'
 MAX_CONVERSATION_HISTORY = 20
 MAX_USERS_IN_MEMORY = 1000
+
+# SambaNova API configuration
+SAMBANOVA_BASE_URL = "https://api.sambanova.ai/v1/"
+SAMBANOVA_MODEL = "Meta-Llama-3.3-70B-Instruct"
 
 # System prompt para el bot
 SYSTEM_PROMPT = {
@@ -37,8 +41,8 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# Cliente de OpenAI (se inicializa en main)
-openai_client = None
+# Cliente de SambaNova (compatible con OpenAI)
+ai_client = None
 
 # Historial de conversaciones por usuario
 conversation_history = {}
@@ -60,10 +64,10 @@ def cleanup_old_users():
 
 
 async def get_ai_response(user_id: int, user_message: str) -> str:
-    """Obtiene una respuesta de la IA usando OpenAI."""
-    global openai_client
+    """Obtiene una respuesta de la IA usando SambaNova."""
+    global ai_client
     
-    if not openai_client:
+    if not ai_client:
         return "⚠️ El servicio de IA no está configurado. Contacta al administrador."
     
     # Limpiar usuarios antiguos si es necesario
@@ -84,8 +88,8 @@ async def get_ai_response(user_id: int, user_message: str) -> str:
         conversation_history[user_id] = [conversation_history[user_id][0]] + conversation_history[user_id][-MAX_CONVERSATION_HISTORY:]
     
     try:
-        response = openai_client.chat.completions.create(
-            model="gpt-3.5-turbo",
+        response = ai_client.chat.completions.create(
+            model=SAMBANOVA_MODEL,
             messages=conversation_history[user_id],
             max_tokens=1000,
             temperature=0.7
@@ -102,7 +106,7 @@ async def get_ai_response(user_id: int, user_message: str) -> str:
         return ai_response
         
     except Exception as e:
-        logger.error(f"Error al obtener respuesta de OpenAI: {e}")
+        logger.error(f"Error al obtener respuesta de SambaNova: {e}")
         return f"❌ Error al procesar tu mensaje. Por favor, intenta de nuevo."
 
 
@@ -176,11 +180,11 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
 
 def main() -> None:
     """Función principal para ejecutar el bot."""
-    global openai_client
+    global ai_client
     
     # Obtener el token del bot desde las variables de entorno
     token = os.getenv('TELEGRAM_BOT_TOKEN')
-    openai_api_key = os.getenv('OPENAI_API_KEY')
+    sambanova_api_key = os.getenv('SAMBANOVA_API_KEY')
     
     if not token or token == DEFAULT_TOKEN_PLACEHOLDER:
         logger.error("❌ Error: No se encontró el token del bot.")
@@ -193,12 +197,15 @@ def main() -> None:
         logger.error("4. Crea un archivo .env con: TELEGRAM_BOT_TOKEN=tu_token_aquí")
         return
     
-    # Configurar cliente de OpenAI
-    if openai_api_key and openai_api_key != DEFAULT_OPENAI_PLACEHOLDER:
-        openai_client = OpenAI(api_key=openai_api_key)
-        logger.info("✅ Cliente de OpenAI configurado correctamente.")
+    # Configurar cliente de SambaNova (compatible con OpenAI)
+    if sambanova_api_key and sambanova_api_key != DEFAULT_API_KEY_PLACEHOLDER:
+        ai_client = OpenAI(
+            api_key=sambanova_api_key,
+            base_url=SAMBANOVA_BASE_URL
+        )
+        logger.info("✅ Cliente de SambaNova configurado correctamente.")
     else:
-        logger.warning("⚠️ OpenAI API key no configurada. El bot funcionará sin IA.")
+        logger.warning("⚠️ SambaNova API key no configurada. El bot funcionará sin IA.")
 
     # Crear la aplicación del bot
     application = Application.builder().token(token).build()

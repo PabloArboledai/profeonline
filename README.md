@@ -1,6 +1,6 @@
-# ProfeOnline - Bot de Telegram con IA
+# ProfeOnline - Bot de Telegram con IA (SambaNova)
 
-Bot de Telegram para ProfeOnline que permite recibir comandos y responder mensajes usando inteligencia artificial (OpenAI GPT).
+Bot de Telegram para ProfeOnline que permite recibir comandos y responder mensajes usando inteligencia artificial con SambaNova (Meta-Llama-3.3-70B-Instruct).
 
 ## 🚀 Comenzar
 
@@ -9,7 +9,7 @@ Bot de Telegram para ProfeOnline que permite recibir comandos y responder mensaj
 - Python 3.8 o superior
 - Una cuenta de Telegram
 - Un token de bot de Telegram (obtenido de @BotFather)
-- Una API key de OpenAI (obtenida de https://platform.openai.com/api-keys)
+- Una API key de SambaNova (obtenida de https://cloud.sambanova.ai/apis)
 
 ### Instalación
 
@@ -34,7 +34,7 @@ Bot de Telegram para ProfeOnline que permite recibir comandos y responder mensaj
    b. Edita el archivo `.env` con tus credenciales:
    ```
    TELEGRAM_BOT_TOKEN=tu_token_de_telegram
-   OPENAI_API_KEY=tu_api_key_de_openai
+   SAMBANOVA_API_KEY=tu_api_key_de_sambanova
    ```
 
    **Para obtener el token de Telegram:**
@@ -42,14 +42,48 @@ Bot de Telegram para ProfeOnline que permite recibir comandos y responder mensaj
    - Envía `/newbot` y sigue las instrucciones
    - Copia el token que te proporcione
 
-   **Para obtener la API key de OpenAI:**
-   - Ve a https://platform.openai.com/api-keys
+   **Para obtener la API key de SambaNova:**
+   - Ve a https://cloud.sambanova.ai/apis
    - Crea una nueva API key y cópiala
 
-### Ejecutar el Bot
+### Ejecutar el Bot Localmente
 
 ```bash
 python src/bot.py
+```
+
+## 🚀 Despliegue en Modal.com
+
+Modal.com permite ejecutar el bot de forma continua en la nube.
+
+### Configuración de Modal
+
+1. **Instala Modal CLI**
+   ```bash
+   pip install modal
+   ```
+
+2. **Configura tu token de Modal**
+   ```bash
+   modal token set --token-id tu_token_id --token-secret tu_token_secret
+   ```
+
+3. **Crea los secretos en Modal**
+   ```bash
+   modal secret create telegram-bot-secrets \
+     TELEGRAM_BOT_TOKEN=tu_token_de_telegram \
+     SAMBANOVA_API_KEY=tu_api_key_de_sambanova
+   ```
+
+4. **Despliega el bot**
+   ```bash
+   modal deploy modal_app.py
+   ```
+
+### Ejecutar en Modal (modo desarrollo)
+
+```bash
+modal run modal_app.py
 ```
 
 ## 📱 Uso del Bot
@@ -70,20 +104,11 @@ Una vez que el bot esté ejecutándose:
 
 ### Características
 
-- 🤖 **Respuestas con IA**: Usa GPT-3.5-turbo para generar respuestas inteligentes
+- 🤖 **Respuestas con IA**: Usa Meta-Llama-3.3-70B-Instruct de SambaNova
 - 💬 **Memoria de conversación**: El bot recuerda el contexto de la conversación
 - 🇪🇸 **Respuestas en español**: Configurado para responder en español
 - ⌨️ **Indicador de escritura**: Muestra cuando el bot está "escribiendo"
-
-## 🔧 Configuración con GitHub Actions
-
-Para ejecutar el bot de forma continua, puedes configurarlo como un secreto en GitHub:
-
-1. Ve a tu repositorio en GitHub
-2. Settings > Secrets and variables > Actions
-3. Agrega los siguientes secretos:
-   - `TELEGRAM_BOT_TOKEN`: Tu token del bot
-   - `OPENAI_API_KEY`: Tu API key de OpenAI
+- ☁️ **Despliegue en Modal**: Ejecución continua en la nube
 
 ## 📁 Estructura del Proyecto
 
@@ -91,6 +116,7 @@ Para ejecutar el bot de forma continua, puedes configurarlo como un secreto en G
 profeonline/
 ├── README.md
 ├── requirements.txt
+├── modal_app.py        # Despliegue en Modal.com
 ├── .env.example
 ├── .env (crear localmente)
 └── src/
