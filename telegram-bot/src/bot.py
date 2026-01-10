@@ -11,9 +11,11 @@ from telegram.ext import (
     Application,
     CommandHandler,
     MessageHandler,
+    CallbackQueryHandler,
     ContextTypes,
     filters
 )
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
 from config import get_settings, Settings
 from security import (
@@ -108,10 +110,25 @@ class ProfeOnlineBot:
         self.app.add_handler(CommandHandler("copilot", self.copilot_command))
         self.app.add_handler(CommandHandler("pending", self.pending_command))
         
+        # NEW: Phase 2 Commands
+        self.app.add_handler(CommandHandler("status_issue", self.status_issue_command))
+        self.app.add_handler(CommandHandler("cancel", self.cancel_command))
+        self.app.add_handler(CommandHandler("history", self.history_command))
+        self.app.add_handler(CommandHandler("code", self.code_command))
+        
+        # Callback query handler for inline buttons
+        self.app.add_handler(CallbackQueryHandler(self.handle_callback))
+        
         # Message handler for direct chat
         self.app.add_handler(MessageHandler(
             filters.TEXT & ~filters.COMMAND,
             self.handle_message
+        ))
+        
+        # Document handler for code files
+        self.app.add_handler(MessageHandler(
+            filters.Document.ALL,
+            self.handle_document
         ))
         
         # Error handler
@@ -150,6 +167,10 @@ class ProfeOnlineBot:
 **🤖 Copilot (GitHub):**
 • `/copilot <mensaje>` - Envía solicitud a GitHub Copilot
 • `/pending` - Ver solicitudes pendientes a Copilot
+• `/status_issue <#>` - Ver estado de una solicitud
+• `/cancel <#>` - Cancelar una solicitud pendiente
+• `/history` - Ver historial de todas tus solicitudes
+• `/code <instrucción>` - Enviar código con tu solicitud
 
 **💬 Chat con IA:**
 • `/chat <mensaje>` - Envía un mensaje a la IA
@@ -168,7 +189,10 @@ class ProfeOnlineBot:
 • `/help` - Esta ayuda
 • `/myid` - Obtener tu ID de Telegram
 
-📝 **Tip:** Usa `/copilot` para comunicarte con GitHub Copilot y trabajar en el repositorio.
+📝 **Tips:**
+• Usa `/copilot` para comunicarte con GitHub Copilot
+• Envía archivos de código junto con `/code` para revisiones
+• Los botones inline te permiten interactuar rápidamente
 """
         await update.message.reply_text(help_text, parse_mode="Markdown")
     
@@ -432,14 +456,22 @@ class ProfeOnlineBot:
         )
         
         if request:
+            # Create inline keyboard with actions
+            keyboard = [
+                [InlineKeyboardButton("📊 Ver Estado", callback_data=f"status_{request.github_issue_number}")],
+                [InlineKeyboardButton("🔗 Ver en GitHub", url=request.github_issue_url)]
+            ]
+            reply_markup = InlineKeyboardMarkup(keyboard)
+            
             await update.message.reply_text(
                 f"✅ **Solicitud enviada a Copilot**\n\n"
                 f"📋 Issue #{request.github_issue_number} creado\n"
                 f"📝 {message_text[:100]}{'...' if len(message_text) > 100 else ''}\n\n"
                 f"🔗 {request.github_issue_url}\n\n"
                 f"⏳ Copilot procesará tu solicitud y recibirás una notificación cuando responda.\n\n"
-                f"💡 Usa `/pending` para ver el estado de tus solicitudes.",
-                parse_mode="Markdown"
+                f"💡 Usa los botones para ver el estado o `/pending` para ver todas tus solicitudes.",
+                parse_mode="Markdown",
+                reply_markup=reply_markup
             )
         else:
             await update.message.reply_text(
@@ -471,10 +503,410 @@ class ProfeOnlineBot:
             return
         
         message = "📋 **Tus solicitudes pendientes:**\n\n"
+        keyboard = []
+        
         for req in pending:
             message += self.copilot_bridge.format_request_status(req) + "\n\n---\n\n"
+            # Add inline buttons for each request
+            keyboard.append([
+                InlineKeyboardButton(f"📊 Estado #{req.github_issue_number}", callback_data=f"status_{req.github_issue_number}"),
+                InlineKeyboardButton(f"❌ Cancelar #{req.github_issue_number}", callback_data=f"cancel_{req.github_issue_number}")
+            ])
         
-        await update.message.reply_text(message, parse_mode="Markdown")
+        keyboard.append([InlineKeyboardButton("📜 Ver Historial Completo", callback_data="history")])
+        reply_markup = InlineKeyboardMarkup(keyboard)
+        
+        await update.message.reply_text(message, parse_mode="Markdown", reply_markup=reply_markup)
+    
+    async def status_issue_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Handle /status_issue command - Show status of a specific Copilot request."""
+        user_id = update.effective_user.id
+        
+        if not self.authenticator.is_authorized(user_id):
+            await update.message.reply_text("❌ No estás autorizado para usar este bot.")
+            return
+        
+        if not self.copilot_bridge:
+            await update.message.reply_text("⚠️ El puente con Copilot no está configurado.")
+            return
+        
+        # Get issue number from args
+        if not context.args:
+            await update.message.reply_text(
+                "📊 **Comando /status_issue**\n\n"
+                "Muestra el estado detallado de una solicitud.\n\n"
+                "**Uso:** `/status_issue <número>`\n\n"
+                "**Ejemplo:** `/status_issue 42`",
+                parse_mode="Markdown"
+            )
+            return
+        
+        try:
+            issue_number = int(context.args[0].replace("#", ""))
+        except ValueError:
+            await update.message.reply_text("❌ Número de issue inválido. Usa un número entero.")
+            return
+        
+        # Get request details
+        request = self.copilot_bridge.get_request_details(issue_number, user_id)
+        
+        if not request:
+            await update.message.reply_text(
+                f"❌ No se encontró la solicitud #{issue_number} o no tienes acceso a ella."
+            )
+            return
+        
+        # Create inline keyboard for actions
+        keyboard = [
+            [InlineKeyboardButton("🔄 Actualizar", callback_data=f"refresh_{issue_number}")],
+            [InlineKeyboardButton("🔗 Ver en GitHub", url=request.github_issue_url)]
+        ]
+        if request.status == "pending":
+            keyboard.append([InlineKeyboardButton("❌ Cancelar Solicitud", callback_data=f"cancel_{issue_number}")])
+        
+        reply_markup = InlineKeyboardMarkup(keyboard)
+        
+        message = self.copilot_bridge.format_detailed_request(request)
+        await update.message.reply_text(message, parse_mode="Markdown", reply_markup=reply_markup)
+    
+    async def cancel_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Handle /cancel command - Cancel a pending Copilot request."""
+        user_id = update.effective_user.id
+        
+        if not self.authenticator.is_authorized(user_id):
+            await update.message.reply_text("❌ No estás autorizado para usar este bot.")
+            return
+        
+        if not self.copilot_bridge:
+            await update.message.reply_text("⚠️ El puente con Copilot no está configurado.")
+            return
+        
+        # Get issue number from args
+        if not context.args:
+            await update.message.reply_text(
+                "❌ **Comando /cancel**\n\n"
+                "Cancela una solicitud pendiente a Copilot.\n\n"
+                "**Uso:** `/cancel <número>`\n\n"
+                "**Ejemplo:** `/cancel 42`",
+                parse_mode="Markdown"
+            )
+            return
+        
+        try:
+            issue_number = int(context.args[0].replace("#", ""))
+        except ValueError:
+            await update.message.reply_text("❌ Número de issue inválido.")
+            return
+        
+        # Cancel the request
+        success, message = self.copilot_bridge.cancel_request(issue_number, user_id)
+        
+        if success:
+            await update.message.reply_text(f"✅ {message}\n\nIssue #{issue_number} cerrado.")
+        else:
+            await update.message.reply_text(f"❌ {message}")
+    
+    async def history_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Handle /history command - Show history of all Copilot requests."""
+        user_id = update.effective_user.id
+        
+        if not self.authenticator.is_authorized(user_id):
+            await update.message.reply_text("❌ No estás autorizado para usar este bot.")
+            return
+        
+        if not self.copilot_bridge:
+            await update.message.reply_text("⚠️ El puente con Copilot no está configurado.")
+            return
+        
+        # Get all requests for user
+        requests = self.copilot_bridge.get_all_user_requests(user_id, limit=10)
+        
+        if not requests:
+            await update.message.reply_text(
+                "📜 **Historial de solicitudes**\n\n"
+                "No tienes solicitudes registradas.\n\n"
+                "Usa `/copilot <mensaje>` para crear tu primera solicitud.",
+                parse_mode="Markdown"
+            )
+            return
+        
+        status_emoji = {
+            "pending": "⏳",
+            "responded": "✅",
+            "closed": "🔒",
+            "cancelled": "❌"
+        }
+        
+        message = "📜 **Historial de solicitudes (últimas 10):**\n\n"
+        keyboard = []
+        
+        for req in requests:
+            emoji = status_emoji.get(req.status, "❓")
+            message += (
+                f"{emoji} **#{req.github_issue_number}** - {req.status.upper()}\n"
+                f"   📝 {req.request_message[:40]}{'...' if len(req.request_message) > 40 else ''}\n"
+                f"   📅 {req.created_at[:10]}\n\n"
+            )
+            keyboard.append([
+                InlineKeyboardButton(f"📊 #{req.github_issue_number}", callback_data=f"status_{req.github_issue_number}")
+            ])
+        
+        reply_markup = InlineKeyboardMarkup(keyboard)
+        await update.message.reply_text(message, parse_mode="Markdown", reply_markup=reply_markup)
+    
+    async def code_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Handle /code command - Send code to Copilot for review/modification."""
+        user_id = update.effective_user.id
+        
+        if not self.authenticator.is_authorized(user_id):
+            await update.message.reply_text("❌ No estás autorizado para usar este bot.")
+            return
+        
+        if not self.copilot_bridge:
+            await update.message.reply_text("⚠️ El puente con Copilot no está configurado.")
+            return
+        
+        # Check if there's a message
+        message_text = " ".join(context.args) if context.args else ""
+        
+        if not message_text:
+            await update.message.reply_text(
+                "💻 **Comando /code**\n\n"
+                "Envía código a Copilot para revisión o modificación.\n\n"
+                "**Uso:**\n"
+                "1. `/code <instrucción>` y luego envía un archivo\n"
+                "2. `/code <instrucción>\\n```código````\n\n"
+                "**Ejemplos:**\n"
+                "• `/code Revisa este código y sugiere mejoras`\n"
+                "• `/code Agrega manejo de errores a esta función`\n"
+                "• `/code Convierte esto a TypeScript`\n\n"
+                "💡 **Tip:** Después de enviar este comando, puedes adjuntar un archivo de código.",
+                parse_mode="Markdown"
+            )
+            return
+        
+        # Store the instruction for when file is received
+        context.user_data['pending_code_instruction'] = message_text
+        
+        # Check if code is included in the message (using ```)
+        if "```" in message_text:
+            # Extract code block
+            parts = message_text.split("```")
+            if len(parts) >= 3:
+                instruction = parts[0].strip()
+                code = parts[1].strip()
+                
+                # Create the request with code
+                full_message = f"{instruction}\n\n**Código:**\n```\n{code}\n```"
+                
+                await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
+                
+                user = update.effective_user
+                request = self.copilot_bridge.create_copilot_request(
+                    telegram_user_id=user.id,
+                    telegram_chat_id=update.effective_chat.id,
+                    telegram_username=user.username or str(user.id),
+                    message=full_message
+                )
+                
+                if request:
+                    keyboard = [
+                        [InlineKeyboardButton("📊 Ver Estado", callback_data=f"status_{request.github_issue_number}")],
+                        [InlineKeyboardButton("🔗 Ver en GitHub", url=request.github_issue_url)]
+                    ]
+                    reply_markup = InlineKeyboardMarkup(keyboard)
+                    
+                    await update.message.reply_text(
+                        f"✅ **Código enviado a Copilot**\n\n"
+                        f"📋 Issue #{request.github_issue_number} creado\n"
+                        f"📝 {instruction[:80]}{'...' if len(instruction) > 80 else ''}\n\n"
+                        f"⏳ Copilot procesará tu solicitud.",
+                        parse_mode="Markdown",
+                        reply_markup=reply_markup
+                    )
+                    # Clear pending instruction
+                    context.user_data.pop('pending_code_instruction', None)
+                else:
+                    await update.message.reply_text("❌ No se pudo crear la solicitud.")
+                return
+        
+        # If no code block, wait for file
+        await update.message.reply_text(
+            f"📝 **Instrucción guardada:**\n{message_text[:100]}...\n\n"
+            f"📎 Ahora envía el archivo de código que quieres que Copilot revise.\n\n"
+            f"_O incluye el código directamente con:_\n"
+            f"`/code {message_text[:30]}... \\`\\`\\`tu código aquí\\`\\`\\``",
+            parse_mode="Markdown"
+        )
+    
+    async def handle_document(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Handle document uploads (code files)."""
+        user_id = update.effective_user.id
+        
+        if not self.authenticator.is_authorized(user_id):
+            return
+        
+        if not self.copilot_bridge:
+            await update.message.reply_text("⚠️ El puente con Copilot no está configurado.")
+            return
+        
+        # Check if there's a pending code instruction
+        pending_instruction = context.user_data.get('pending_code_instruction')
+        
+        document = update.message.document
+        file_name = document.file_name or "file"
+        
+        # Download the file
+        try:
+            file = await context.bot.get_file(document.file_id)
+            file_content = await file.download_as_bytearray()
+            code_content = file_content.decode('utf-8', errors='replace')
+        except Exception as e:
+            logger.error(f"Error downloading file: {e}")
+            await update.message.reply_text("❌ No se pudo leer el archivo.")
+            return
+        
+        # Limit code size
+        if len(code_content) > 10000:
+            code_content = code_content[:10000] + "\n... (truncado)"
+        
+        # Create the instruction
+        if pending_instruction:
+            instruction = pending_instruction
+            context.user_data.pop('pending_code_instruction', None)
+        else:
+            instruction = f"Revisa el siguiente archivo: {file_name}"
+        
+        full_message = f"{instruction}\n\n**Archivo:** `{file_name}`\n\n```\n{code_content}\n```"
+        
+        await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
+        
+        user = update.effective_user
+        request = self.copilot_bridge.create_copilot_request(
+            telegram_user_id=user.id,
+            telegram_chat_id=update.effective_chat.id,
+            telegram_username=user.username or str(user.id),
+            message=full_message
+        )
+        
+        if request:
+            keyboard = [
+                [InlineKeyboardButton("📊 Ver Estado", callback_data=f"status_{request.github_issue_number}")],
+                [InlineKeyboardButton("🔗 Ver en GitHub", url=request.github_issue_url)]
+            ]
+            reply_markup = InlineKeyboardMarkup(keyboard)
+            
+            await update.message.reply_text(
+                f"✅ **Archivo enviado a Copilot**\n\n"
+                f"📋 Issue #{request.github_issue_number} creado\n"
+                f"📁 Archivo: `{file_name}`\n"
+                f"📝 {instruction[:80]}{'...' if len(instruction) > 80 else ''}\n\n"
+                f"⏳ Copilot procesará tu solicitud.",
+                parse_mode="Markdown",
+                reply_markup=reply_markup
+            )
+        else:
+            await update.message.reply_text("❌ No se pudo crear la solicitud.")
+    
+    async def handle_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Handle inline keyboard callbacks."""
+        query = update.callback_query
+        await query.answer()
+        
+        user_id = query.from_user.id
+        
+        if not self.authenticator.is_authorized(user_id):
+            await query.edit_message_text("❌ No estás autorizado.")
+            return
+        
+        if not self.copilot_bridge:
+            await query.edit_message_text("⚠️ El puente con Copilot no está configurado.")
+            return
+        
+        data = query.data
+        
+        # Handle status request
+        if data.startswith("status_"):
+            issue_number = int(data.replace("status_", ""))
+            request = self.copilot_bridge.get_request_details(issue_number, user_id)
+            
+            if not request:
+                await query.edit_message_text(f"❌ No se encontró la solicitud #{issue_number}.")
+                return
+            
+            keyboard = [
+                [InlineKeyboardButton("🔄 Actualizar", callback_data=f"refresh_{issue_number}")],
+                [InlineKeyboardButton("🔗 Ver en GitHub", url=request.github_issue_url)]
+            ]
+            if request.status == "pending":
+                keyboard.append([InlineKeyboardButton("❌ Cancelar", callback_data=f"cancel_{issue_number}")])
+            
+            reply_markup = InlineKeyboardMarkup(keyboard)
+            
+            message = self.copilot_bridge.format_detailed_request(request)
+            await query.edit_message_text(message, parse_mode="Markdown", reply_markup=reply_markup)
+        
+        # Handle refresh request
+        elif data.startswith("refresh_"):
+            issue_number = int(data.replace("refresh_", ""))
+            request = self.copilot_bridge.get_request_details(issue_number, user_id)
+            
+            if not request:
+                await query.edit_message_text(f"❌ No se encontró la solicitud #{issue_number}.")
+                return
+            
+            keyboard = [
+                [InlineKeyboardButton("🔄 Actualizar", callback_data=f"refresh_{issue_number}")],
+                [InlineKeyboardButton("🔗 Ver en GitHub", url=request.github_issue_url)]
+            ]
+            if request.status == "pending":
+                keyboard.append([InlineKeyboardButton("❌ Cancelar", callback_data=f"cancel_{issue_number}")])
+            
+            reply_markup = InlineKeyboardMarkup(keyboard)
+            
+            message = self.copilot_bridge.format_detailed_request(request) + "\n\n_Actualizado_"
+            await query.edit_message_text(message, parse_mode="Markdown", reply_markup=reply_markup)
+        
+        # Handle cancel request
+        elif data.startswith("cancel_"):
+            issue_number = int(data.replace("cancel_", ""))
+            success, message = self.copilot_bridge.cancel_request(issue_number, user_id)
+            
+            if success:
+                await query.edit_message_text(f"✅ {message}\n\nIssue #{issue_number} cerrado.")
+            else:
+                await query.edit_message_text(f"❌ {message}")
+        
+        # Handle history request
+        elif data == "history":
+            requests = self.copilot_bridge.get_all_user_requests(user_id, limit=10)
+            
+            if not requests:
+                await query.edit_message_text("📜 No tienes solicitudes registradas.")
+                return
+            
+            status_emoji = {
+                "pending": "⏳",
+                "responded": "✅",
+                "closed": "🔒",
+                "cancelled": "❌"
+            }
+            
+            message = "📜 **Historial de solicitudes:**\n\n"
+            keyboard = []
+            
+            for req in requests:
+                emoji = status_emoji.get(req.status, "❓")
+                message += (
+                    f"{emoji} **#{req.github_issue_number}** - {req.status.upper()}\n"
+                    f"   📝 {req.request_message[:40]}...\n\n"
+                )
+                keyboard.append([
+                    InlineKeyboardButton(f"📊 #{req.github_issue_number}", callback_data=f"status_{req.github_issue_number}")
+                ])
+            
+            reply_markup = InlineKeyboardMarkup(keyboard)
+            await query.edit_message_text(message, parse_mode="Markdown", reply_markup=reply_markup)
     
     async def error_handler(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Handle errors."""

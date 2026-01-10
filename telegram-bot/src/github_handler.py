@@ -199,6 +199,108 @@ class GitHubHandler:
             logger.error(f"Error creating issue: {e}")
             return None
     
+    def get_issue(self, issue_number: int) -> Optional[Issue]:
+        """
+        Get a specific issue by number.
+        
+        Args:
+            issue_number: Issue number
+            
+        Returns:
+            Issue object or None if not found
+        """
+        try:
+            repo = self._get_repo()
+            issue = repo.get_issue(number=issue_number)
+            
+            return Issue(
+                number=issue.number,
+                title=issue.title,
+                state=issue.state,
+                url=issue.html_url,
+                author=issue.user.login if issue.user else "Unknown",
+                created_at=issue.created_at.isoformat() if issue.created_at else "",
+                labels=[label.name for label in issue.labels]
+            )
+        except Exception as e:
+            logger.error(f"Error fetching issue #{issue_number}: {e}")
+            return None
+    
+    def get_issue_comments(self, issue_number: int, limit: int = 5) -> List[Dict]:
+        """
+        Get comments on a specific issue.
+        
+        Args:
+            issue_number: Issue number
+            limit: Maximum number of comments to return
+            
+        Returns:
+            List of comment dictionaries
+        """
+        try:
+            repo = self._get_repo()
+            issue = repo.get_issue(number=issue_number)
+            comments = []
+            
+            for comment in list(issue.get_comments())[-limit:]:
+                comments.append({
+                    "author": comment.user.login if comment.user else "Unknown",
+                    "body": comment.body,
+                    "created_at": comment.created_at.isoformat() if comment.created_at else "",
+                    "url": comment.html_url
+                })
+            
+            return comments
+        except Exception as e:
+            logger.error(f"Error fetching comments for issue #{issue_number}: {e}")
+            return []
+    
+    def close_issue(self, issue_number: int, comment: str = None) -> bool:
+        """
+        Close a specific issue.
+        
+        Args:
+            issue_number: Issue number
+            comment: Optional comment to add before closing
+            
+        Returns:
+            True if successful, False otherwise
+        """
+        try:
+            repo = self._get_repo()
+            issue = repo.get_issue(number=issue_number)
+            
+            if comment:
+                issue.create_comment(comment)
+            
+            issue.edit(state="closed")
+            logger.info(f"Issue #{issue_number} closed successfully")
+            return True
+        except Exception as e:
+            logger.error(f"Error closing issue #{issue_number}: {e}")
+            return False
+    
+    def add_comment_to_issue(self, issue_number: int, comment: str) -> bool:
+        """
+        Add a comment to a specific issue.
+        
+        Args:
+            issue_number: Issue number
+            comment: Comment text
+            
+        Returns:
+            True if successful, False otherwise
+        """
+        try:
+            repo = self._get_repo()
+            issue = repo.get_issue(number=issue_number)
+            issue.create_comment(comment)
+            logger.info(f"Comment added to issue #{issue_number}")
+            return True
+        except Exception as e:
+            logger.error(f"Error adding comment to issue #{issue_number}: {e}")
+            return False
+    
     def get_repo_info(self) -> Dict:
         """
         Get repository information.

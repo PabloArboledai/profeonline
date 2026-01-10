@@ -214,6 +214,130 @@ _Etiquetas: `{self.COPILOT_LABEL}`, `{self.TELEGRAM_LABEL}`_
         self._save_pending_requests()
         return True
     
+    def cancel_request(self, issue_number: int, telegram_user_id: int) -> tuple[bool, str]:
+        """
+        Cancel a pending Copilot request.
+        
+        Args:
+            issue_number: GitHub issue number
+            telegram_user_id: Telegram user ID (for ownership validation)
+            
+        Returns:
+            Tuple of (success, message)
+        """
+        if issue_number not in self._pending_requests:
+            return False, "No se encontró la solicitud."
+        
+        request = self._pending_requests[issue_number]
+        
+        # Verify ownership
+        if request.telegram_user_id != telegram_user_id:
+            return False, "No puedes cancelar una solicitud que no es tuya."
+        
+        if request.status != "pending":
+            return False, f"La solicitud ya tiene estado: {request.status}"
+        
+        # Close the GitHub issue
+        try:
+            if self.github.close_issue(issue_number, "❌ Solicitud cancelada por el usuario desde Telegram."):
+                request.status = "cancelled"
+                self._save_pending_requests()
+                return True, "Solicitud cancelada exitosamente."
+            else:
+                return False, "No se pudo cerrar el issue en GitHub."
+        except Exception as e:
+            logger.error(f"Error cancelling request: {e}")
+            return False, f"Error al cancelar: {str(e)}"
+    
+    def get_all_user_requests(self, telegram_user_id: int, limit: int = 10) -> List[CopilotRequest]:
+        """
+        Get all requests (including non-pending) for a user.
+        
+        Args:
+            telegram_user_id: Telegram user ID
+            limit: Maximum number of requests to return
+            
+        Returns:
+            List of CopilotRequest objects
+        """
+        user_requests = [
+            req for req in self._pending_requests.values()
+            if req.telegram_user_id == telegram_user_id
+        ]
+        # Sort by created_at descending
+        user_requests.sort(key=lambda x: x.created_at, reverse=True)
+        return user_requests[:limit]
+    
+    def get_request_details(self, issue_number: int, telegram_user_id: int = None) -> Optional[CopilotRequest]:
+        """
+        Get detailed information about a specific request.
+        
+        Args:
+            issue_number: GitHub issue number
+            telegram_user_id: Optional - if provided, validates ownership
+            
+        Returns:
+            CopilotRequest or None
+        """
+        request = self._pending_requests.get(issue_number)
+        
+        if request is None:
+            return None
+        
+        if telegram_user_id and request.telegram_user_id != telegram_user_id:
+            return None
+        
+        # Try to update status from GitHub
+        try:
+            issue = self.github.get_issue(issue_number)
+            if issue:
+                # Check if issue was closed
+                if issue.state == "closed" and request.status == "pending":
+                    request.status = "closed"
+                    self._save_pending_requests()
+                
+                # Check for new comments (responses)
+                comments = self.github.get_issue_comments(issue_number, limit=1)
+                if comments and request.status == "pending":
+                    # Check if comment is from bot/copilot (not original user)
+                    last_comment = comments[-1]
+                    if last_comment['author'] != request.telegram_username:
+                        request.status = "responded"
+                        request.response = last_comment['body'][:1000]
+                        request.responded_at = last_comment['created_at']
+                        self._save_pending_requests()
+        except Exception as e:
+            logger.error(f"Error updating request details: {e}")
+        
+        return request
+    
+    def format_detailed_request(self, request: CopilotRequest) -> str:
+        """Format detailed request info for Telegram display."""
+        status_emoji = {
+            "pending": "⏳",
+            "responded": "✅",
+            "closed": "🔒",
+            "cancelled": "❌"
+        }
+        
+        emoji = status_emoji.get(request.status, "❓")
+        
+        message = (
+            f"{emoji} **Solicitud #{request.github_issue_number}**\n\n"
+            f"📝 **Mensaje original:**\n{request.request_message}\n\n"
+            f"📅 **Creado:** {request.created_at[:19].replace('T', ' ')}\n"
+            f"📊 **Estado:** {request.status.upper()}\n"
+            f"🔗 **GitHub:** {request.github_issue_url}\n"
+        )
+        
+        if request.response:
+            message += f"\n\n💬 **Respuesta de Copilot:**\n{request.response}"
+        
+        if request.responded_at:
+            message += f"\n\n📅 **Respondido:** {request.responded_at[:19].replace('T', ' ')}"
+        
+        return message
+    
     def format_request_status(self, request: CopilotRequest) -> str:
         """Format a request status for Telegram display."""
         status_emoji = {
