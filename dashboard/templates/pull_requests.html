@@ -1,0 +1,723 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pull Requests - Telegram-Copilot Dashboard</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script src="https://cdn.socket.io/4.6.0/socket.io.min.js"></script>
+    <style>
+        .pr-list {
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+        }
+        
+        .pr-card {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 12px;
+            padding: 1.5rem;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            transition: all 0.3s ease;
+        }
+        
+        .pr-card:hover {
+            border-color: var(--primary-color);
+            transform: translateY(-2px);
+        }
+        
+        .pr-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            margin-bottom: 1rem;
+        }
+        
+        .pr-title {
+            font-size: 1.2rem;
+            color: #fff;
+            margin: 0;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .pr-number {
+            color: var(--primary-color);
+            font-weight: 600;
+        }
+        
+        .pr-status {
+            padding: 0.3rem 0.8rem;
+            border-radius: 20px;
+            font-size: 0.8rem;
+            font-weight: 600;
+        }
+        
+        .pr-status.open {
+            background: rgba(76, 175, 80, 0.2);
+            color: #4CAF50;
+        }
+        
+        .pr-status.closed {
+            background: rgba(244, 67, 54, 0.2);
+            color: #F44336;
+        }
+        
+        .pr-status.merged {
+            background: rgba(156, 39, 176, 0.2);
+            color: #9C27B0;
+        }
+        
+        .pr-status.draft {
+            background: rgba(255, 152, 0, 0.2);
+            color: #FF9800;
+        }
+        
+        .pr-meta {
+            display: flex;
+            gap: 1.5rem;
+            color: rgba(255, 255, 255, 0.6);
+            font-size: 0.9rem;
+            margin-bottom: 1rem;
+        }
+        
+        .pr-meta-item {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+        
+        .pr-labels {
+            display: flex;
+            gap: 0.5rem;
+            flex-wrap: wrap;
+            margin-bottom: 1rem;
+        }
+        
+        .pr-label {
+            padding: 0.2rem 0.6rem;
+            border-radius: 12px;
+            font-size: 0.75rem;
+            font-weight: 500;
+        }
+        
+        .pr-stats {
+            display: flex;
+            gap: 1rem;
+            font-size: 0.85rem;
+        }
+        
+        .pr-stat.additions {
+            color: #4CAF50;
+        }
+        
+        .pr-stat.deletions {
+            color: #F44336;
+        }
+        
+        .pr-actions {
+            display: flex;
+            gap: 0.5rem;
+            margin-top: 1rem;
+        }
+        
+        .btn-sm {
+            padding: 0.4rem 0.8rem;
+            font-size: 0.85rem;
+        }
+        
+        .pr-detail-modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+            padding: 2rem;
+        }
+        
+        .pr-detail-modal.active {
+            display: flex;
+        }
+        
+        .pr-detail-content {
+            background: #1a1a2e;
+            border-radius: 16px;
+            max-width: 900px;
+            width: 100%;
+            max-height: 90vh;
+            overflow-y: auto;
+            position: relative;
+        }
+        
+        .pr-detail-header {
+            padding: 1.5rem;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            position: sticky;
+            top: 0;
+            background: #1a1a2e;
+            z-index: 10;
+        }
+        
+        .pr-detail-body {
+            padding: 1.5rem;
+        }
+        
+        .tabs {
+            display: flex;
+            gap: 1rem;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            margin-bottom: 1.5rem;
+        }
+        
+        .tab-btn {
+            padding: 0.8rem 1.2rem;
+            background: transparent;
+            border: none;
+            color: rgba(255, 255, 255, 0.6);
+            cursor: pointer;
+            font-size: 0.95rem;
+            border-bottom: 2px solid transparent;
+            transition: all 0.3s ease;
+        }
+        
+        .tab-btn.active {
+            color: var(--primary-color);
+            border-bottom-color: var(--primary-color);
+        }
+        
+        .tab-content {
+            display: none;
+        }
+        
+        .tab-content.active {
+            display: block;
+        }
+        
+        .file-item {
+            background: rgba(0, 0, 0, 0.2);
+            border-radius: 8px;
+            margin-bottom: 0.5rem;
+            overflow: hidden;
+        }
+        
+        .file-header {
+            padding: 0.8rem 1rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            cursor: pointer;
+        }
+        
+        .file-header:hover {
+            background: rgba(255, 255, 255, 0.05);
+        }
+        
+        .file-name {
+            font-family: monospace;
+            color: #fff;
+        }
+        
+        .file-stats {
+            display: flex;
+            gap: 1rem;
+            font-size: 0.85rem;
+        }
+        
+        .file-diff {
+            display: none;
+            background: #0d1117;
+            padding: 1rem;
+            font-family: monospace;
+            font-size: 0.85rem;
+            white-space: pre-wrap;
+            overflow-x: auto;
+        }
+        
+        .file-diff.active {
+            display: block;
+        }
+        
+        .diff-add {
+            color: #4CAF50;
+            background: rgba(76, 175, 80, 0.1);
+        }
+        
+        .diff-remove {
+            color: #F44336;
+            background: rgba(244, 67, 54, 0.1);
+        }
+        
+        .review-comment {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 8px;
+            padding: 1rem;
+            margin-bottom: 1rem;
+        }
+        
+        .review-comment-header {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 0.5rem;
+        }
+        
+        .review-author {
+            font-weight: 600;
+            color: var(--primary-color);
+        }
+        
+        .review-time {
+            color: rgba(255, 255, 255, 0.5);
+            font-size: 0.85rem;
+        }
+        
+        .ci-status {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.5rem 1rem;
+            border-radius: 8px;
+            margin-bottom: 0.5rem;
+        }
+        
+        .ci-status.success {
+            background: rgba(76, 175, 80, 0.1);
+            color: #4CAF50;
+        }
+        
+        .ci-status.failure {
+            background: rgba(244, 67, 54, 0.1);
+            color: #F44336;
+        }
+        
+        .ci-status.pending {
+            background: rgba(255, 152, 0, 0.1);
+            color: #FF9800;
+        }
+        
+        .filter-tabs {
+            display: flex;
+            gap: 0.5rem;
+            margin-bottom: 1.5rem;
+        }
+        
+        .filter-tab {
+            padding: 0.5rem 1rem;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 20px;
+            background: transparent;
+            color: rgba(255, 255, 255, 0.7);
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+        
+        .filter-tab.active {
+            background: var(--primary-color);
+            border-color: var(--primary-color);
+            color: #fff;
+        }
+    </style>
+</head>
+<body>
+    <!-- Sidebar -->
+    <nav class="sidebar">
+        <div class="logo">
+            <h2>🤖 Bot Dashboard</h2>
+        </div>
+        <ul class="nav-links">
+            <li><a href="/"><span class="icon">📊</span> Dashboard</a></li>
+            <li><a href="/conversations"><span class="icon">💬</span> Conversaciones</a></li>
+            <li><a href="/pull-requests" class="active"><span class="icon">🔀</span> Pull Requests</a></li>
+            <li><a href="/code-editor"><span class="icon">📝</span> Editor de Código</a></li>
+            <li><a href="/metrics"><span class="icon">📈</span> Métricas</a></li>
+            <li><a href="/deploy"><span class="icon">🚀</span> Deploy</a></li>
+            <li><a href="/settings"><span class="icon">⚙️</span> Configuración</a></li>
+        </ul>
+        {% if user %}
+        <div class="sidebar-footer">
+            <div class="user-info-sidebar">
+                <img src="{{ user.avatar_url or '/static/img/default-avatar.png' }}" alt="Avatar" class="user-avatar">
+                <span>{{ user.username }}</span>
+            </div>
+            <a href="/logout" class="logout-link">Cerrar sesión</a>
+        </div>
+        {% endif %}
+    </nav>
+
+    <!-- Main Content -->
+    <main class="main-content">
+        <header class="top-bar">
+            <h1>🔀 Pull Requests</h1>
+            <div class="header-actions">
+                <button class="btn btn-primary" onclick="refreshPRs()">
+                    🔄 Actualizar
+                </button>
+            </div>
+        </header>
+
+        <!-- Filter Tabs -->
+        <div class="filter-tabs">
+            <button class="filter-tab active" data-state="open" onclick="filterPRs('open')">
+                📂 Abiertos
+            </button>
+            <button class="filter-tab" data-state="closed" onclick="filterPRs('closed')">
+                ✅ Cerrados
+            </button>
+            <button class="filter-tab" data-state="all" onclick="filterPRs('all')">
+                📋 Todos
+            </button>
+        </div>
+
+        <!-- PR List -->
+        <section class="pr-list" id="pr-list">
+            <div class="loading-placeholder">
+                <div class="spinner"></div>
+                <p>Cargando Pull Requests...</p>
+            </div>
+        </section>
+    </main>
+
+    <!-- PR Detail Modal -->
+    <div class="pr-detail-modal" id="pr-detail-modal">
+        <div class="pr-detail-content">
+            <div class="pr-detail-header">
+                <div style="display: flex; justify-content: space-between; align-items: center;">
+                    <h2 id="pr-detail-title">PR Title</h2>
+                    <button class="close-btn" onclick="closePRDetail()">&times;</button>
+                </div>
+                <div class="pr-meta" id="pr-detail-meta"></div>
+            </div>
+            <div class="pr-detail-body">
+                <div class="tabs">
+                    <button class="tab-btn active" data-tab="overview" onclick="switchTab('overview')">📋 Overview</button>
+                    <button class="tab-btn" data-tab="files" onclick="switchTab('files')">📁 Archivos</button>
+                    <button class="tab-btn" data-tab="reviews" onclick="switchTab('reviews')">💬 Reviews</button>
+                    <button class="tab-btn" data-tab="ci" onclick="switchTab('ci')">🔧 CI Status</button>
+                </div>
+                
+                <div class="tab-content active" id="tab-overview">
+                    <h3>Descripción</h3>
+                    <div id="pr-description" class="markdown-body"></div>
+                    
+                    <h3 style="margin-top: 1.5rem;">Acciones Rápidas</h3>
+                    <div class="pr-actions">
+                        <button class="btn btn-success btn-sm" onclick="createReview('APPROVE')">
+                            ✅ Aprobar
+                        </button>
+                        <button class="btn btn-warning btn-sm" onclick="createReview('REQUEST_CHANGES')">
+                            🔄 Solicitar Cambios
+                        </button>
+                        <button class="btn btn-secondary btn-sm" onclick="createReview('COMMENT')">
+                            💬 Comentar
+                        </button>
+                        <button class="btn btn-primary btn-sm" onclick="requestCopilotReview()">
+                            🤖 Pedir Review a Copilot
+                        </button>
+                    </div>
+                </div>
+                
+                <div class="tab-content" id="tab-files">
+                    <div id="pr-files-list"></div>
+                </div>
+                
+                <div class="tab-content" id="tab-reviews">
+                    <div id="pr-reviews-list"></div>
+                </div>
+                
+                <div class="tab-content" id="tab-ci">
+                    <div id="pr-ci-status"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Review Modal -->
+    <div class="modal" id="review-modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>📝 Crear Review</h2>
+                <button class="close-btn" onclick="closeReviewModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <textarea id="review-comment" placeholder="Escribe tu comentario de review..."></textarea>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeReviewModal()">Cancelar</button>
+                <button class="btn btn-primary" id="submit-review-btn" onclick="submitReview()">Enviar Review</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+    <script>
+        let currentPRNumber = null;
+        let currentReviewEvent = 'COMMENT';
+        let currentPRState = 'open';
+        
+        // Initialize
+        document.addEventListener('DOMContentLoaded', () => {
+            loadPRs();
+        });
+        
+        function loadPRs(state = 'open') {
+            currentPRState = state;
+            const container = document.getElementById('pr-list');
+            container.innerHTML = '<div class="loading-placeholder"><div class="spinner"></div><p>Cargando Pull Requests...</p></div>';
+            
+            fetch(`/api/pull-requests?state=${state}`)
+                .then(r => r.json())
+                .then(prs => {
+                    if (prs.error) {
+                        container.innerHTML = `<div class="error-message">Error: ${prs.error}</div>`;
+                        return;
+                    }
+                    
+                    if (prs.length === 0) {
+                        container.innerHTML = '<div class="empty-message">No hay Pull Requests</div>';
+                        return;
+                    }
+                    
+                    container.innerHTML = prs.map(pr => renderPRCard(pr)).join('');
+                })
+                .catch(err => {
+                    container.innerHTML = `<div class="error-message">Error al cargar PRs</div>`;
+                });
+        }
+        
+        function renderPRCard(pr) {
+            const labels = pr.labels.map(l => 
+                `<span class="pr-label" style="background: #${l.color}20; color: #${l.color}">${l.name}</span>`
+            ).join('');
+            
+            let statusClass = pr.state;
+            if (pr.draft) statusClass = 'draft';
+            if (pr.merged_at) statusClass = 'merged';
+            
+            const statusText = pr.draft ? 'Draft' : (pr.merged_at ? 'Merged' : pr.state.charAt(0).toUpperCase() + pr.state.slice(1));
+            
+            return `
+                <div class="pr-card" onclick="openPRDetail(${pr.number})">
+                    <div class="pr-header">
+                        <h3 class="pr-title">
+                            <span class="pr-number">#${pr.number}</span>
+                            ${pr.title}
+                        </h3>
+                        <span class="pr-status ${statusClass}">${statusText}</span>
+                    </div>
+                    <div class="pr-meta">
+                        <span class="pr-meta-item">👤 ${pr.user}</span>
+                        <span class="pr-meta-item">📅 ${formatDate(pr.created_at)}</span>
+                        <span class="pr-meta-item">🌿 ${pr.head} → ${pr.base}</span>
+                    </div>
+                    ${labels ? `<div class="pr-labels">${labels}</div>` : ''}
+                    <div class="pr-stats">
+                        <span class="pr-stat additions">+${pr.additions}</span>
+                        <span class="pr-stat deletions">-${pr.deletions}</span>
+                        <span class="pr-stat">📁 ${pr.changed_files} archivos</span>
+                    </div>
+                </div>
+            `;
+        }
+        
+        function filterPRs(state) {
+            document.querySelectorAll('.filter-tab').forEach(t => t.classList.remove('active'));
+            document.querySelector(`[data-state="${state}"]`).classList.add('active');
+            loadPRs(state);
+        }
+        
+        function refreshPRs() {
+            loadPRs(currentPRState);
+        }
+        
+        function openPRDetail(prNumber) {
+            currentPRNumber = prNumber;
+            document.getElementById('pr-detail-modal').classList.add('active');
+            
+            // Load PR details
+            fetch(`/api/pull-requests/${prNumber}`)
+                .then(r => r.json())
+                .then(data => {
+                    if (data.error) {
+                        showToast('Error al cargar PR', 'error');
+                        return;
+                    }
+                    
+                    const pr = data.pr;
+                    document.getElementById('pr-detail-title').innerHTML = `
+                        <span class="pr-number">#${pr.number}</span> ${pr.title}
+                    `;
+                    
+                    document.getElementById('pr-detail-meta').innerHTML = `
+                        <span class="pr-meta-item">👤 ${pr.user}</span>
+                        <span class="pr-meta-item">📅 ${formatDate(pr.created_at)}</span>
+                        <span class="pr-meta-item">🌿 ${pr.head} → ${pr.base}</span>
+                        <span class="pr-meta-item">📊 ${pr.commits} commits</span>
+                    `;
+                    
+                    document.getElementById('pr-description').innerHTML = pr.body || '<em>Sin descripción</em>';
+                    
+                    // Files
+                    document.getElementById('pr-files-list').innerHTML = data.files.map(f => `
+                        <div class="file-item">
+                            <div class="file-header" onclick="toggleFileDiff(this)">
+                                <span class="file-name">${f.filename}</span>
+                                <div class="file-stats">
+                                    <span class="pr-stat additions">+${f.additions}</span>
+                                    <span class="pr-stat deletions">-${f.deletions}</span>
+                                    <span>${f.status}</span>
+                                </div>
+                            </div>
+                            <div class="file-diff">${formatDiff(f.patch || '')}</div>
+                        </div>
+                    `).join('');
+                    
+                    // Reviews
+                    document.getElementById('pr-reviews-list').innerHTML = data.reviews.length > 0 
+                        ? data.reviews.map(r => `
+                            <div class="review-comment">
+                                <div class="review-comment-header">
+                                    <span class="review-author">${r.user}</span>
+                                    <span class="review-time">${formatDate(r.submitted_at)}</span>
+                                </div>
+                                <div class="review-state">${r.state}</div>
+                                <div class="review-body">${r.body || ''}</div>
+                            </div>
+                        `).join('')
+                        : '<p>No hay reviews aún</p>';
+                    
+                    // CI Status
+                    const ciHtml = data.ci_status.statuses.length > 0
+                        ? data.ci_status.statuses.map(s => `
+                            <div class="ci-status ${s.state}">
+                                <span>${s.state === 'success' ? '✅' : s.state === 'failure' ? '❌' : '⏳'}</span>
+                                <span>${s.context}</span>
+                                <span style="flex: 1; text-align: right; font-size: 0.85rem; color: rgba(255,255,255,0.6);">
+                                    ${s.description || ''}
+                                </span>
+                            </div>
+                        `).join('')
+                        : '<p>No hay checks de CI</p>';
+                    document.getElementById('pr-ci-status').innerHTML = ciHtml;
+                });
+        }
+        
+        function closePRDetail() {
+            document.getElementById('pr-detail-modal').classList.remove('active');
+            currentPRNumber = null;
+        }
+        
+        function switchTab(tabName) {
+            document.querySelectorAll('.tab-btn').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+            
+            document.querySelector(`[data-tab="${tabName}"]`).classList.add('active');
+            document.getElementById(`tab-${tabName}`).classList.add('active');
+        }
+        
+        function toggleFileDiff(header) {
+            const diff = header.nextElementSibling;
+            diff.classList.toggle('active');
+        }
+        
+        function formatDiff(patch) {
+            if (!patch) return '';
+            return patch.split('\n').map(line => {
+                if (line.startsWith('+') && !line.startsWith('+++')) {
+                    return `<span class="diff-add">${escapeHtml(line)}</span>`;
+                } else if (line.startsWith('-') && !line.startsWith('---')) {
+                    return `<span class="diff-remove">${escapeHtml(line)}</span>`;
+                }
+                return escapeHtml(line);
+            }).join('\n');
+        }
+        
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+        
+        function createReview(event) {
+            currentReviewEvent = event;
+            document.getElementById('review-modal').classList.add('active');
+            
+            const btn = document.getElementById('submit-review-btn');
+            if (event === 'APPROVE') {
+                btn.textContent = '✅ Aprobar PR';
+                btn.className = 'btn btn-success';
+            } else if (event === 'REQUEST_CHANGES') {
+                btn.textContent = '🔄 Solicitar Cambios';
+                btn.className = 'btn btn-warning';
+            } else {
+                btn.textContent = '💬 Enviar Comentario';
+                btn.className = 'btn btn-primary';
+            }
+        }
+        
+        function closeReviewModal() {
+            document.getElementById('review-modal').classList.remove('active');
+            document.getElementById('review-comment').value = '';
+        }
+        
+        function submitReview() {
+            const body = document.getElementById('review-comment').value;
+            
+            fetch(`/api/pull-requests/${currentPRNumber}/review`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    event: currentReviewEvent,
+                    body: body
+                })
+            })
+            .then(r => r.json())
+            .then(data => {
+                if (data.error) {
+                    showToast('Error: ' + data.error, 'error');
+                } else {
+                    showToast('Review enviado correctamente', 'success');
+                    closeReviewModal();
+                    openPRDetail(currentPRNumber); // Refresh
+                }
+            });
+        }
+        
+        function requestCopilotReview() {
+            const prNumber = currentPRNumber;
+            fetch('/api/copilot/send', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    content: `@copilot Please review PR #${prNumber} and provide feedback on code quality, potential issues, and improvements.`,
+                    chat_id: 'pr-review'
+                })
+            })
+            .then(r => r.json())
+            .then(data => {
+                if (data.error) {
+                    showToast('Error: ' + data.error, 'error');
+                } else {
+                    showToast(`Issue #${data.issue_number} creado para Copilot review`, 'success');
+                }
+            });
+        }
+        
+        function formatDate(dateStr) {
+            if (!dateStr) return '';
+            const date = new Date(dateStr);
+            return date.toLocaleDateString('es-ES', { 
+                day: 'numeric', 
+                month: 'short', 
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit'
+            });
+        }
+    </script>
+</body>
+</html>

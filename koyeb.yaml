@@ -1,0 +1,35 @@
+# Koyeb deployment configuration
+# https://www.koyeb.com/docs/reference/service-definition
+
+name: profeonline-telegram-bot
+type: web
+
+definition:
+  git:
+    repository: github.com/PabloArboledai/profeonline
+    branch: main
+    buildpack:
+      name: python
+      python_version: "3.11"
+  instance_types:
+    - type: nano
+  regions:
+    - was  # Washington DC
+  scaling:
+    min: 1
+    max: 1
+  ports:
+    - port: 8000
+      protocol: http
+  health_checks:
+    - port: 8000
+      protocol: http
+      path: /health
+  env:
+    - key: TELEGRAM_BOT_TOKEN
+      secret: telegram-bot-token
+    - key: GITHUB_PAT
+      secret: github-pat
+    - key: GITHUB_REPO
+      value: PabloArboledai/profeonline
+  run_command: cd telegram-bot && python src/bot.py

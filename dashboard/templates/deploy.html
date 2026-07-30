@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Deploy - Dashboard</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script src="https://cdn.socket.io/4.6.0/socket.io.min.js"></script>
+</head>
+<body>
+    <!-- Sidebar -->
+    <nav class="sidebar">
+        <div class="logo">
+            <h2>🤖 Bot Dashboard</h2>
+        </div>
+        <ul class="nav-links">
+            <li><a href="/"><span class="icon">📊</span> Dashboard</a></li>
+            <li><a href="/conversations"><span class="icon">💬</span> Conversaciones</a></li>
+            <li><a href="/deploy" class="active"><span class="icon">🚀</span> Deploy</a></li>
+            <li><a href="/settings"><span class="icon">⚙️</span> Configuración</a></li>
+        </ul>
+    </nav>
+
+    <!-- Main Content -->
+    <main class="main-content">
+        <header class="top-bar">
+            <h1>🚀 Gestión de Deploy</h1>
+        </header>
+
+        <section class="deploy-info">
+            <div class="info-card">
+                <h3>ℹ️ ¿Cómo funciona?</h3>
+                <p>Elige una plataforma de hosting para ejecutar tu bot de Telegram 24/7. 
+                   Una vez configurado, podrás enviar comandos desde Telegram que serán procesados por Copilot.</p>
+            </div>
+        </section>
+
+        <section class="platforms-grid">
+            <!-- Fly.io -->
+            <div class="platform-card" data-platform="fly">
+                <div class="platform-header">
+                    <div class="platform-icon">✈️</div>
+                    <div class="platform-info">
+                        <h3>Fly.io</h3>
+                        <span class="badge free">Free Tier</span>
+                        <span class="badge no-card">Sin tarjeta</span>
+                    </div>
+                </div>
+                <div class="platform-details">
+                    <p>Ideal para bots de Telegram. Free tier generoso.</p>
+                    <ul>
+                        <li>3 VMs gratuitas</li>
+                        <li>256MB RAM cada una</li>
+                        <li>Siempre activo</li>
+                    </ul>
+                </div>
+                <div class="platform-config">
+                    <code>fly.toml</code> ✅ Listo
+                </div>
+                <div class="platform-actions">
+                    <button class="btn btn-primary" onclick="showDeployInstructions('fly')">
+                        📖 Ver Instrucciones
+                    </button>
+                </div>
+            </div>
+
+            <!-- Koyeb -->
+            <div class="platform-card" data-platform="koyeb">
+                <div class="platform-header">
+                    <div class="platform-icon">🟢</div>
+                    <div class="platform-info">
+                        <h3>Koyeb</h3>
+                        <span class="badge free">Free Tier</span>
+                        <span class="badge no-card">Sin tarjeta</span>
+                    </div>
+                </div>
+                <div class="platform-details">
+                    <p>Deploy fácil desde GitHub. No requiere CLI.</p>
+                    <ul>
+                        <li>2 servicios gratis</li>
+                        <li>Auto-deploy desde repo</li>
+                        <li>SSL automático</li>
+                    </ul>
+                </div>
+                <div class="platform-config">
+                    <code>koyeb.yaml</code> ✅ Listo
+                </div>
+                <div class="platform-actions">
+                    <button class="btn btn-primary" onclick="showDeployInstructions('koyeb')">
+                        📖 Ver Instrucciones
+                    </button>
+                </div>
+            </div>
+
+            <!-- Railway -->
+            <div class="platform-card" data-platform="railway">
+                <div class="platform-header">
+                    <div class="platform-icon">🚂</div>
+                    <div class="platform-info">
+                        <h3>Railway</h3>
+                        <span class="badge free">$5 Crédito/mes</span>
+                        <span class="badge no-card">Sin tarjeta</span>
+                    </div>
+                </div>
+                <div class="platform-details">
+                    <p>El más fácil de usar. Deploy con un click.</p>
+                    <ul>
+                        <li>$5 gratis al mes</li>
+                        <li>Deploy desde GitHub</li>
+                        <li>Variables de entorno fáciles</li>
+                    </ul>
+                </div>
+                <div class="platform-config">
+                    <code>railway.json</code> ✅ Listo
+                </div>
+                <div class="platform-actions">
+                    <button class="btn btn-primary" onclick="showDeployInstructions('railway')">
+                        📖 Ver Instrucciones
+                    </button>
+                </div>
+            </div>
+
+            <!-- Render -->
+            <div class="platform-card" data-platform="render">
+                <div class="platform-header">
+                    <div class="platform-icon">🎨</div>
+                    <div class="platform-info">
+                        <h3>Render</h3>
+                        <span class="badge free">Free Tier</span>
+                        <span class="badge requires-card">Requiere tarjeta</span>
+                    </div>
+                </div>
+                <div class="platform-details">
+                    <p>Free tier con spin-down. El bot despierta en ~30s.</p>
+                    <ul>
+                        <li>750 horas gratis/mes</li>
+                        <li>Blueprints automáticos</li>
+                        <li>SSL incluido</li>
+                    </ul>
+                </div>
+                <div class="platform-config">
+                    <code>render.yaml</code> ✅ Listo
+                </div>
+                <div class="platform-actions">
+                    <button class="btn btn-primary" onclick="showDeployInstructions('render')">
+                        📖 Ver Instrucciones
+                    </button>
+                </div>
+            </div>
+
+            <!-- Docker Self-hosted -->
+            <div class="platform-card" data-platform="docker">
+                <div class="platform-header">
+                    <div class="platform-icon">🐳</div>
+                    <div class="platform-info">
+                        <h3>Docker (Self-hosted)</h3>
+                        <span class="badge free">Gratis</span>
+                        <span class="badge no-card">Tu servidor</span>
+                    </div>
+                </div>
+                <div class="platform-details">
+                    <p>Corre en tu propio servidor o VPS barato.</p>
+                    <ul>
+                        <li>Control total</li>
+                        <li>VPS desde $3-5/mes</li>
+                        <li>Sin límites</li>
+                    </ul>
+                </div>
+                <div class="platform-config">
+                    <code>docker-compose.yml</code> ✅ Listo
+                </div>
+                <div class="platform-actions">
+                    <button class="btn btn-primary" onclick="showDeployInstructions('docker')">
+                        📖 Ver Instrucciones
+                    </button>
+                </div>
+            </div>
+
+            <!-- Heroku -->
+            <div class="platform-card disabled" data-platform="heroku">
+                <div class="platform-header">
+                    <div class="platform-icon">💜</div>
+                    <div class="platform-info">
+                        <h3>Heroku</h3>
+                        <span class="badge paid">No Free Tier</span>
+                        <span class="badge requires-card">Requiere tarjeta</span>
+                    </div>
+                </div>
+                <div class="platform-details">
+                    <p>Ya no tiene free tier desde 2022. Pago requerido.</p>
+                    <ul>
+                        <li>Desde $5/mes</li>
+                        <li>Muy fácil de usar</li>
+                        <li>Excelente para producción</li>
+                    </ul>
+                </div>
+                <div class="platform-config">
+                    <code>app.json</code> ✅ Listo
+                </div>
+                <div class="platform-actions">
+                    <button class="btn btn-secondary" onclick="showDeployInstructions('heroku')">
+                        📖 Ver Instrucciones
+                    </button>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Instructions Modal -->
+    <div class="modal" id="instructions-modal">
+        <div class="modal-content modal-large">
+            <div class="modal-header">
+                <h2 id="modal-title">Instrucciones de Deploy</h2>
+                <button class="close-btn" onclick="closeInstructionsModal()">&times;</button>
+            </div>
+            <div class="modal-body" id="modal-body">
+                <!-- Instructions will be loaded here -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notifications -->
+    <div class="toast-container" id="toast-container"></div>
+
+    <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+    <script>
+        const instructions = {
+            fly: {
+                title: '✈️ Deploy en Fly.io',
+                content: `
+                    <h3>Requisitos</h3>
+                    <ul>
+                        <li>Cuenta en <a href="https://fly.io" target="_blank">fly.io</a> (puedes usar GitHub para registrarte)</li>
+                        <li>flyctl instalado en tu computadora</li>
+                    </ul>
+                    
+                    <h3>Pasos</h3>
+                    <ol>
+                        <li>
+                            <strong>Instalar flyctl:</strong>
+                            <pre>curl -L https://fly.io/install.sh | sh</pre>
+                        </li>
+                        <li>
+                            <strong>Iniciar sesión:</strong>
+                            <pre>fly auth login</pre>
+                        </li>
+                        <li>
+                            <strong>Clonar el repo:</strong>
+                            <pre>git clone https://github.com/PabloArboledai/profeonline
+cd profeonline</pre>
+                        </li>
+                        <li>
+                            <strong>Crear la app:</strong>
+                            <pre>fly launch --no-deploy</pre>
+                        </li>
+                        <li>
+                            <strong>Configurar secrets:</strong>
+                            <pre>fly secrets set TELEGRAM_BOT_TOKEN="tu_token_aqui"
+fly secrets set GITHUB_PAT="tu_pat_aqui"
+fly secrets set GITHUB_REPO="PabloArboledai/profeonline"</pre>
+                        </li>
+                        <li>
+                            <strong>Deploy:</strong>
+                            <pre>fly deploy --dockerfile telegram-bot/Dockerfile</pre>
+                        </li>
+                    </ol>
+                    
+                    <h3>Verificar</h3>
+                    <p>Abre Telegram, busca tu bot y envía /start</p>
+                `
+            },
+            koyeb: {
+                title: '🟢 Deploy en Koyeb',
+                content: `
+                    <h3>Requisitos</h3>
+                    <ul>
+                        <li>Cuenta en <a href="https://koyeb.com" target="_blank">koyeb.com</a></li>
+                    </ul>
+                    
+                    <h3>Pasos</h3>
+                    <ol>
+                        <li>Ve a <a href="https://app.koyeb.com/services/deploy" target="_blank">koyeb.com/services/deploy</a></li>
+                        <li>Selecciona <strong>"GitHub"</strong></li>
+                        <li>Conecta tu cuenta de GitHub</li>
+                        <li>Selecciona el repo <code>PabloArboledai/profeonline</code></li>
+                        <li>En <strong>Build</strong>:
+                            <ul>
+                                <li>Dockerfile: <code>telegram-bot/Dockerfile</code></li>
+                            </ul>
+                        </li>
+                        <li>En <strong>Environment Variables</strong>, agrega:
+                            <ul>
+                                <li>TELEGRAM_BOT_TOKEN = tu token</li>
+                                <li>GITHUB_PAT = tu PAT</li>
+                                <li>GITHUB_REPO = PabloArboledai/profeonline</li>
+                            </ul>
+                        </li>
+                        <li>Click en <strong>Deploy</strong></li>
+                    </ol>
+                `
+            },
+            railway: {
+                title: '🚂 Deploy en Railway',
+                content: `
+                    <h3>Requisitos</h3>
+                    <ul>
+                        <li>Cuenta en <a href="https://railway.app" target="_blank">railway.app</a></li>
+                    </ul>
+                    
+                    <h3>Pasos</h3>
+                    <ol>
+                        <li>Ve a <a href="https://railway.app/new" target="_blank">railway.app/new</a></li>
+                        <li>Selecciona <strong>"Deploy from GitHub repo"</strong></li>
+                        <li>Autoriza Railway en GitHub si es necesario</li>
+                        <li>Selecciona el repo <code>PabloArboledai/profeonline</code></li>
+                        <li>Railway detectará automáticamente <code>railway.json</code></li>
+                        <li>Ve a <strong>Variables</strong> y agrega:
+                            <ul>
+                                <li>TELEGRAM_BOT_TOKEN</li>
+                                <li>GITHUB_PAT</li>
+                                <li>GITHUB_REPO</li>
+                            </ul>
+                        </li>
+                        <li>El deploy iniciará automáticamente</li>
+                    </ol>
+                `
+            },
+            render: {
+                title: '🎨 Deploy en Render',
+                content: `
+                    <h3>Requisitos</h3>
+                    <ul>
+                        <li>Cuenta en <a href="https://render.com" target="_blank">render.com</a></li>
+                        <li>⚠️ Requiere tarjeta de crédito (no cobra si usas free tier)</li>
+                    </ul>
+                    
+                    <h3>Pasos</h3>
+                    <ol>
+                        <li>Ve a <a href="https://dashboard.render.com/blueprints" target="_blank">render.com/blueprints</a></li>
+                        <li>Click en <strong>"New Blueprint Instance"</strong></li>
+                        <li>Conecta el repo <code>PabloArboledai/profeonline</code></li>
+                        <li>Render detectará <code>render.yaml</code></li>
+                        <li>Configura los secrets en la interfaz</li>
+                        <li>Click en <strong>Apply</strong></li>
+                    </ol>
+                    
+                    <h3>Nota</h3>
+                    <p>El free tier de Render hace spin-down después de inactividad. El bot puede tardar ~30 segundos en responder si estaba dormido.</p>
+                `
+            },
+            docker: {
+                title: '🐳 Deploy con Docker (Self-hosted)',
+                content: `
+                    <h3>Requisitos</h3>
+                    <ul>
+                        <li>Un servidor/VPS con Docker instalado</li>
+                        <li>VPS baratos: DigitalOcean, Vultr, Linode, Hetzner (desde $3-5/mes)</li>
+                    </ul>
+                    
+                    <h3>Pasos</h3>
+                    <ol>
+                        <li>
+                            <strong>Conectar al servidor:</strong>
+                            <pre>ssh user@tu-servidor</pre>
+                        </li>
+                        <li>
+                            <strong>Instalar Docker (si no está):</strong>
+                            <pre>curl -fsSL https://get.docker.com | sh</pre>
+                        </li>
+                        <li>
+                            <strong>Clonar el repo:</strong>
+                            <pre>git clone https://github.com/PabloArboledai/profeonline
+cd profeonline</pre>
+                        </li>
+                        <li>
+                            <strong>Crear archivo .env:</strong>
+                            <pre>cat > .env << EOF
+TELEGRAM_BOT_TOKEN=tu_token
+GITHUB_PAT=tu_pat
+GITHUB_REPO=PabloArboledai/profeonline
+EOF</pre>
+                        </li>
+                        <li>
+                            <strong>Iniciar:</strong>
+                            <pre>docker-compose up -d</pre>
+                        </li>
+                    </ol>
+                    
+                    <h3>Comandos útiles</h3>
+                    <pre>docker-compose logs -f     # Ver logs
+docker-compose restart     # Reiniciar
+docker-compose down        # Detener</pre>
+                `
+            },
+            heroku: {
+                title: '💜 Deploy en Heroku',
+                content: `
+                    <h3>⚠️ Nota Importante</h3>
+                    <p>Heroku eliminó su free tier en noviembre 2022. Ahora requiere pago (desde $5/mes).</p>
+                    
+                    <h3>Requisitos</h3>
+                    <ul>
+                        <li>Cuenta en <a href="https://heroku.com" target="_blank">heroku.com</a></li>
+                        <li>Heroku CLI instalado</li>
+                        <li>Tarjeta de crédito</li>
+                    </ul>
+                    
+                    <h3>Pasos</h3>
+                    <ol>
+                        <li>
+                            <strong>Instalar Heroku CLI:</strong>
+                            <pre>curl https://cli-assets.heroku.com/install.sh | sh</pre>
+                        </li>
+                        <li>
+                            <strong>Login:</strong>
+                            <pre>heroku login</pre>
+                        </li>
+                        <li>
+                            <strong>Crear app:</strong>
+                            <pre>heroku create tu-bot-name</pre>
+                        </li>
+                        <li>
+                            <strong>Configurar variables:</strong>
+                            <pre>heroku config:set TELEGRAM_BOT_TOKEN=tu_token
+heroku config:set GITHUB_PAT=tu_pat</pre>
+                        </li>
+                        <li>
+                            <strong>Deploy:</strong>
+                            <pre>git push heroku main</pre>
+                        </li>
+                    </ol>
+                    
+                    <h3>Recomendación</h3>
+                    <p>Para uso gratuito, considera Fly.io o Koyeb en su lugar.</p>
+                `
+            }
+        };
+
+        function showDeployInstructions(platform) {
+            const modal = document.getElementById('instructions-modal');
+            const title = document.getElementById('modal-title');
+            const body = document.getElementById('modal-body');
+            
+            const info = instructions[platform];
+            if (info) {
+                title.textContent = info.title;
+                body.innerHTML = info.content;
+            }
+            
+            modal.classList.add('show');
+        }
+
+        function closeInstructionsModal() {
+            document.getElementById('instructions-modal').classList.remove('show');
+        }
+
+        // Close modal on outside click
+        document.getElementById('instructions-modal').addEventListener('click', (e) => {
+            if (e.target.id === 'instructions-modal') {
+                closeInstructionsModal();
+            }
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: profeonline-telegram-bot
+    runtime: python
+    plan: free
+    buildCommand: cd telegram-bot && pip install -r requirements.txt
+    startCommand: cd telegram-bot && python src/bot.py
+    envVars:
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: GITHUB_PAT
+        sync: false
+      - key: GITHUB_REPO
+        value: PabloArboledai/profeonline
+      - key: ALLOWED_USER_IDS
+        sync: false
+      - key: PYTHON_VERSION
+        value: 3.11.0

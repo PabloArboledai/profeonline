@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Conversaciones - Dashboard</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script src="https://cdn.socket.io/4.6.0/socket.io.min.js"></script>
+</head>
+<body>
+    <!-- Sidebar -->
+    <nav class="sidebar">
+        <div class="logo">
+            <h2>🤖 Bot Dashboard</h2>
+        </div>
+        <ul class="nav-links">
+            <li><a href="/"><span class="icon">📊</span> Dashboard</a></li>
+            <li><a href="/conversations" class="active"><span class="icon">💬</span> Conversaciones</a></li>
+            <li><a href="/deploy"><span class="icon">🚀</span> Deploy</a></li>
+            <li><a href="/settings"><span class="icon">⚙️</span> Configuración</a></li>
+        </ul>
+    </nav>
+
+    <!-- Main Content -->
+    <main class="main-content">
+        <header class="top-bar">
+            <h1>💬 Conversaciones</h1>
+            <div class="filters">
+                <select id="platform-filter" onchange="filterConversations()">
+                    <option value="">Todas las plataformas</option>
+                    <option value="telegram">Telegram</option>
+                    <option value="copilot">Copilot</option>
+                    <option value="dashboard">Dashboard</option>
+                </select>
+            </div>
+        </header>
+
+        <div class="conversations-container">
+            <!-- Chat List -->
+            <aside class="chat-list">
+                <div class="chat-list-header">
+                    <h3>Chats</h3>
+                    <button class="btn btn-small" onclick="refreshChats()">🔄</button>
+                </div>
+                <div id="chats" class="chats">
+                    <div class="chat-placeholder">
+                        <p>Cargando chats...</p>
+                    </div>
+                </div>
+            </aside>
+
+            <!-- Chat Messages -->
+            <section class="chat-messages">
+                <div class="chat-header" id="chat-header">
+                    <h3>Selecciona un chat</h3>
+                </div>
+                <div class="messages-container" id="messages-container">
+                    <div class="messages-placeholder">
+                        <p>Selecciona un chat para ver los mensajes</p>
+                    </div>
+                </div>
+                <div class="message-input" id="message-input-area" style="display: none;">
+                    <input type="text" id="message-input" placeholder="Escribe un mensaje...">
+                    <button class="btn btn-primary" onclick="sendMessage()">Enviar</button>
+                    <button class="btn btn-secondary" onclick="sendToCopilotFromChat()">🤖 Copilot</button>
+                </div>
+            </section>
+
+            <!-- Copilot Requests Panel -->
+            <aside class="copilot-panel">
+                <div class="panel-header">
+                    <h3>🤖 Solicitudes Copilot</h3>
+                </div>
+                <div id="copilot-requests" class="copilot-requests">
+                    <div class="request-placeholder">
+                        <p>Cargando solicitudes...</p>
+                    </div>
+                </div>
+            </aside>
+        </div>
+    </main>
+
+    <!-- Toast Notifications -->
+    <div class="toast-container" id="toast-container"></div>
+
+    <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+    <script>
+        let selectedChatId = null;
+        let socket = null;
+
+        document.addEventListener('DOMContentLoaded', () => {
+            initSocket();
+            loadConversations();
+            loadCopilotRequests();
+        });
+
+        function initSocket() {
+            socket = io();
+            
+            socket.on('connect', () => {
+                console.log('WebSocket connected');
+            });
+
+            socket.on('new_message', (msg) => {
+                if (selectedChatId && msg.chat_id === selectedChatId) {
+                    appendMessage(msg);
+                }
+                refreshChats();
+            });
+
+            socket.on('copilot_response', (data) => {
+                showToast(`Respuesta de Copilot recibida (Issue #${data.issue_number})`, 'success');
+                loadCopilotRequests();
+                if (selectedChatId && data.chat_id === selectedChatId) {
+                    loadMessages(selectedChatId);
+                }
+            });
+
+            socket.on('telegram_message', (data) => {
+                showToast(`Nuevo mensaje de ${data.username}`, 'info');
+                refreshChats();
+            });
+        }
+
+        async function loadConversations() {
+            try {
+                const platform = document.getElementById('platform-filter').value;
+                let url = '/api/conversations?per_page=100';
+                if (platform) url += `&platform=${platform}`;
+                
+                const response = await fetch(url);
+                const conversations = await response.json();
+                
+                // Group by chat_id
+                const chats = {};
+                conversations.forEach(msg => {
+                    if (!chats[msg.chat_id]) {
+                        chats[msg.chat_id] = {
+                            chat_id: msg.chat_id,
+                            platform: msg.platform,
+                            username: msg.username || msg.chat_id,
+                            last_message: msg.content,
+                            timestamp: msg.timestamp,
+                            messages: []
+                        };
+                    }
+                    chats[msg.chat_id].messages.push(msg);
+                });
+                
+                renderChats(Object.values(chats));
+            } catch (error) {
+                console.error('Error loading conversations:', error);
+            }
+        }
+
+        function renderChats(chats) {
+            const container = document.getElementById('chats');
+            if (chats.length === 0) {
+                container.innerHTML = '<div class="chat-placeholder"><p>No hay conversaciones</p></div>';
+                return;
+            }
+            
+            container.innerHTML = chats.map(chat => `
+                <div class="chat-item ${selectedChatId === chat.chat_id ? 'active' : ''}" 
+                     onclick="selectChat('${chat.chat_id}', '${chat.platform}', '${chat.username || chat.chat_id}')">
+                    <div class="chat-avatar">${getPlatformIcon(chat.platform)}</div>
+                    <div class="chat-info">
+                        <h4>${chat.username || chat.chat_id}</h4>
+                        <p>${truncate(chat.last_message, 40)}</p>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function getPlatformIcon(platform) {
+            const icons = {
+                'telegram': '📱',
+                'copilot': '🤖',
+                'dashboard': '🖥️'
+            };
+            return icons[platform] || '💬';
+        }
+
+        function truncate(str, length) {
+            if (!str) return '';
+            return str.length > length ? str.substring(0, length) + '...' : str;
+        }
+
+        async function selectChat(chatId, platform, username) {
+            selectedChatId = chatId;
+            
+            // Update UI
+            document.querySelectorAll('.chat-item').forEach(el => el.classList.remove('active'));
+            event.currentTarget.classList.add('active');
+            
+            document.getElementById('chat-header').innerHTML = `
+                <h3>${getPlatformIcon(platform)} ${username}</h3>
+                <span class="chat-id">ID: ${chatId}</span>
+            `;
+            
+            document.getElementById('message-input-area').style.display = 'flex';
+            
+            await loadMessages(chatId);
+        }
+
+        async function loadMessages(chatId) {
+            try {
+                const response = await fetch(`/api/conversations?chat_id=${chatId}&per_page=100`);
+                const messages = await response.json();
+                
+                // Filter by chat_id (since API might return all)
+                const filtered = messages.filter(m => m.chat_id === chatId);
+                filtered.sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+                
+                renderMessages(filtered);
+            } catch (error) {
+                console.error('Error loading messages:', error);
+            }
+        }
+
+        function renderMessages(messages) {
+            const container = document.getElementById('messages-container');
+            if (messages.length === 0) {
+                container.innerHTML = '<div class="messages-placeholder"><p>No hay mensajes</p></div>';
+                return;
+            }
+            
+            container.innerHTML = messages.map(msg => `
+                <div class="message ${msg.direction === 'outgoing' ? 'outgoing' : 'incoming'}">
+                    <div class="message-content">
+                        <p>${escapeHtml(msg.content)}</p>
+                        <span class="message-time">${formatTime(msg.timestamp)}</span>
+                    </div>
+                </div>
+            `).join('');
+            
+            container.scrollTop = container.scrollHeight;
+        }
+
+        function appendMessage(msg) {
+            const container = document.getElementById('messages-container');
+            const placeholder = container.querySelector('.messages-placeholder');
+            if (placeholder) placeholder.remove();
+            
+            container.innerHTML += `
+                <div class="message ${msg.direction === 'outgoing' ? 'outgoing' : 'incoming'}">
+                    <div class="message-content">
+                        <p>${escapeHtml(msg.content)}</p>
+                        <span class="message-time">${formatTime(msg.timestamp)}</span>
+                    </div>
+                </div>
+            `;
+            container.scrollTop = container.scrollHeight;
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        function formatTime(timestamp) {
+            return new Date(timestamp).toLocaleString('es-ES', {
+                hour: '2-digit',
+                minute: '2-digit',
+                day: '2-digit',
+                month: '2-digit'
+            });
+        }
+
+        async function sendMessage() {
+            const input = document.getElementById('message-input');
+            const message = input.value.trim();
+            
+            if (!message || !selectedChatId) return;
+            
+            try {
+                const response = await fetch('/api/telegram/send', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        chat_id: selectedChatId,
+                        message: message
+                    })
+                });
+                
+                if (response.ok) {
+                    input.value = '';
+                    loadMessages(selectedChatId);
+                } else {
+                    const error = await response.json();
+                    showToast(`Error: ${error.error}`, 'error');
+                }
+            } catch (error) {
+                showToast('Error al enviar mensaje', 'error');
+            }
+        }
+
+        async function sendToCopilotFromChat() {
+            const input = document.getElementById('message-input');
+            const message = input.value.trim();
+            
+            if (!message) {
+                showToast('Escribe un mensaje para enviar a Copilot', 'warning');
+                return;
+            }
+            
+            try {
+                const response = await fetch('/api/copilot/send', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        content: message,
+                        chat_id: selectedChatId || 'conversations'
+                    })
+                });
+                
+                if (response.ok) {
+                    const result = await response.json();
+                    showToast(`Issue creado: #${result.issue_number}`, 'success');
+                    input.value = '';
+                    loadCopilotRequests();
+                } else {
+                    const error = await response.json();
+                    showToast(`Error: ${error.error}`, 'error');
+                }
+            } catch (error) {
+                showToast('Error al enviar a Copilot', 'error');
+            }
+        }
+
+        async function loadCopilotRequests() {
+            try {
+                const response = await fetch('/api/copilot/requests');
+                const requests = await response.json();
+                
+                const container = document.getElementById('copilot-requests');
+                if (requests.length === 0) {
+                    container.innerHTML = '<div class="request-placeholder"><p>No hay solicitudes</p></div>';
+                    return;
+                }
+                
+                container.innerHTML = requests.slice(0, 10).map(req => `
+                    <div class="copilot-request ${req.status}">
+                        <div class="request-header">
+                            <span class="issue-number">#${req.issue_number}</span>
+                            <span class="status-badge ${req.status}">${req.status}</span>
+                        </div>
+                        <p class="request-content">${truncate(req.request_content, 100)}</p>
+                        ${req.response_content ? `<p class="response-preview">${truncate(req.response_content, 80)}</p>` : ''}
+                        <span class="request-time">${formatTime(req.created_at)}</span>
+                    </div>
+                `).join('');
+            } catch (error) {
+                console.error('Error loading copilot requests:', error);
+            }
+        }
+
+        function filterConversations() {
+            loadConversations();
+        }
+
+        function refreshChats() {
+            loadConversations();
+        }
+
+        // Enter key to send
+        document.getElementById('message-input').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') sendMessage();
+        });
+    </script>
+</body>
+</html>

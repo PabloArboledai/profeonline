@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Configuración - Dashboard</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script src="https://cdn.socket.io/4.6.0/socket.io.min.js"></script>
+</head>
+<body>
+    <!-- Sidebar -->
+    <nav class="sidebar">
+        <div class="logo">
+            <h2>🤖 Bot Dashboard</h2>
+        </div>
+        <ul class="nav-links">
+            <li><a href="/"><span class="icon">📊</span> Dashboard</a></li>
+            <li><a href="/conversations"><span class="icon">💬</span> Conversaciones</a></li>
+            <li><a href="/deploy"><span class="icon">🚀</span> Deploy</a></li>
+            <li><a href="/settings" class="active"><span class="icon">⚙️</span> Configuración</a></li>
+        </ul>
+    </nav>
+
+    <!-- Main Content -->
+    <main class="main-content">
+        <header class="top-bar">
+            <h1>⚙️ Configuración</h1>
+        </header>
+
+        <section class="settings-section">
+            <div class="settings-card">
+                <h2>🔑 API Keys y Tokens</h2>
+                <p class="section-description">Configura las credenciales necesarias para conectar los servicios.</p>
+                
+                <form id="config-form" class="config-form">
+                    <!-- Telegram -->
+                    <div class="config-group">
+                        <h3>📱 Telegram</h3>
+                        <div class="form-group">
+                            <label for="telegram_bot_token">Bot Token:</label>
+                            <input type="password" id="telegram_bot_token" name="telegram_bot_token" 
+                                   placeholder="Obtén el token de @BotFather">
+                            <small>Usa /newbot en @BotFather para crear tu bot</small>
+                        </div>
+                    </div>
+
+                    <!-- GitHub -->
+                    <div class="config-group">
+                        <h3>🐙 GitHub</h3>
+                        <div class="form-group">
+                            <label for="github_pat">Personal Access Token (PAT):</label>
+                            <input type="password" id="github_pat" name="github_pat" 
+                                   placeholder="ghp_xxxxxxxxxxxx">
+                            <small>Necesita permisos: repo, issues, workflow</small>
+                        </div>
+                        <div class="form-group">
+                            <label for="github_repo">Repositorio:</label>
+                            <input type="text" id="github_repo" name="github_repo" 
+                                   placeholder="owner/repo (ej: PabloArboledai/profeonline)">
+                        </div>
+                    </div>
+
+                    <!-- AI Providers -->
+                    <div class="config-group">
+                        <h3>🧠 Proveedores de IA (Opcional)</h3>
+                        <div class="form-group">
+                            <label for="openai_api_key">OpenAI API Key:</label>
+                            <input type="password" id="openai_api_key" name="openai_api_key" 
+                                   placeholder="sk-xxxxxxxxxxxx">
+                            <small>Para usar GPT-4 en el bot</small>
+                        </div>
+                        <div class="form-group">
+                            <label for="anthropic_api_key">Anthropic API Key:</label>
+                            <input type="password" id="anthropic_api_key" name="anthropic_api_key" 
+                                   placeholder="sk-ant-xxxxxxxxxxxx">
+                            <small>Para usar Claude en el bot</small>
+                        </div>
+                    </div>
+
+                    <!-- Hosting Tokens -->
+                    <div class="config-group">
+                        <h3>☁️ Tokens de Hosting (Opcional)</h3>
+                        <div class="form-group">
+                            <label for="fly_api_token">Fly.io API Token:</label>
+                            <input type="password" id="fly_api_token" name="fly_api_token" 
+                                   placeholder="FlyV1 xxxxxxxxxxxx">
+                        </div>
+                        <div class="form-group">
+                            <label for="railway_token">Railway Token:</label>
+                            <input type="password" id="railway_token" name="railway_token" 
+                                   placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx">
+                        </div>
+                        <div class="form-group">
+                            <label for="koyeb_api_key">Koyeb API Key:</label>
+                            <input type="password" id="koyeb_api_key" name="koyeb_api_key" 
+                                   placeholder="koyeb_xxxxxxxxxxxx">
+                        </div>
+                    </div>
+
+                    <div class="form-actions">
+                        <button type="submit" class="btn btn-primary">💾 Guardar Configuración</button>
+                        <button type="button" class="btn btn-secondary" onclick="loadConfig()">🔄 Recargar</button>
+                    </div>
+                </form>
+            </div>
+
+            <!-- Current Config Display -->
+            <div class="settings-card">
+                <h2>📋 Configuración Actual</h2>
+                <div id="current-config" class="config-display">
+                    <p class="loading">Cargando configuración...</p>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Toast Notifications -->
+    <div class="toast-container" id="toast-container"></div>
+
+    <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+    <script>
+        // Load config on page load
+        document.addEventListener('DOMContentLoaded', loadConfig);
+
+        async function loadConfig() {
+            try {
+                const response = await fetch('/api/config');
+                const config = await response.json();
+                
+                // Display current config
+                const configDisplay = document.getElementById('current-config');
+                if (Object.keys(config).length > 0) {
+                    let html = '<table class="config-table"><thead><tr><th>Clave</th><th>Valor</th></tr></thead><tbody>';
+                    for (const [key, value] of Object.entries(config)) {
+                        html += `<tr><td>${key}</td><td><code>${value || '(vacío)'}</code></td></tr>`;
+                    }
+                    html += '</tbody></table>';
+                    configDisplay.innerHTML = html;
+                } else {
+                    configDisplay.innerHTML = '<p>No hay configuración guardada</p>';
+                }
+                
+                // Update repo display
+                if (config.github_repo) {
+                    document.getElementById('github_repo').value = config.github_repo;
+                }
+            } catch (error) {
+                console.error('Error loading config:', error);
+                showToast('Error al cargar configuración', 'error');
+            }
+        }
+
+        // Form submission
+        document.getElementById('config-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            const formData = new FormData(e.target);
+            const config = {};
+            
+            for (const [key, value] of formData.entries()) {
+                if (value.trim()) {
+                    config[key] = value.trim();
+                }
+            }
+            
+            try {
+                const response = await fetch('/api/config', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(config)
+                });
+                
+                if (response.ok) {
+                    showToast('Configuración guardada exitosamente', 'success');
+                    loadConfig();
+                    // Clear form
+                    e.target.reset();
+                } else {
+                    showToast('Error al guardar configuración', 'error');
+                }
+            } catch (error) {
+                console.error('Error saving config:', error);
+                showToast('Error de conexión', 'error');
+            }
+        });
+    </script>
+</body>
+</html>

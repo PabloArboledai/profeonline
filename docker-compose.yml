@@ -1,0 +1,28 @@
+version: "3"
+
+services:
+  telegram-bot:
+    build:
+      context: ./telegram-bot
+      dockerfile: Dockerfile
+    container_name: profeonline-telegram-bot
+    restart: unless-stopped
+    environment:
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
+      - GITHUB_PAT=${GITHUB_PAT}
+      - GITHUB_REPO=${GITHUB_REPO:-PabloArboledai/profeonline}
+      - ALLOWED_USER_IDS=${ALLOWED_USER_IDS:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - BOT_MODE=${BOT_MODE:-polling}
+    volumes:
+      - bot_data:/app/data
+    networks:
+      - bot_network
+
+volumes:
+  bot_data:
+
+networks:
+  bot_network:
+    driver: bridge
